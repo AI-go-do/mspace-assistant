@@ -60,7 +60,7 @@ public class ChatJobs implements AutoCloseable {
 
     /** startedAt: 작업 스레드가 집어 든 시각. 돌기 시작한 작업은 pendingTtl로 지우지 않는다 (AgentLoop 기한이 끝을 보장) */
     private record Job(String owner, Instant createdAt, AtomicReference<Instant> startedAt, AtomicReference<View> view,
-                       AtomicReference<Instant> doneAt) {
+                       AtomicReference<Instant> doneAt, AtomicReference<ChatStage.Now> stage) {
     }
 
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
@@ -102,7 +102,8 @@ public class ChatJobs implements AutoCloseable {
             return new Submitted.Rejected("CHAT_IN_PROGRESS", "앞의 질문에 아직 답하는 중이에요. 답이 온 뒤에 다시 보내 주세요.");
         }
         Job job = new Job(owner, clock.instant(), new AtomicReference<>(),
-                new AtomicReference<>(new View(jobId, Status.PENDING, null, null)), new AtomicReference<>());
+                new AtomicReference<>(new View(jobId, Status.PENDING, null, null)), new AtomicReference<>(),
+                new AtomicReference<>(ChatStage.READING));
         jobs.put(jobId, job);
         try {
             executor.execute(() -> run(jobId, job, work));
@@ -126,6 +127,15 @@ public class ChatJobs implements AutoCloseable {
         return Optional.of(job.view().get());
     }
 
+    /**
+     * 끝나지 않은 접수가 지금 어느 단계인지. 접수한 학생만 본다(find와 같은 검사). 끝났거나 없으면 empty
+     */
+    public Optional<ChatStage.Now> stage(String jobId, UserHeaders user) {
+        return find(jobId, user).filter(v -> v.status() == Status.PENDING)
+                .map(v -> jobs.get(jobId))
+                .map(job -> job.stage().get());
+    }
+
     /** sweep()이 시작 전 접수를 만료시켰다는 표시. 실제 시각이 아니다 */
     private static final Instant EXPIRED = Instant.EPOCH;
 
@@ -138,6 +148,7 @@ public class ChatJobs implements AutoCloseable {
         }
         View done = new View(jobId, Status.FAILED, null,
                 new Failure("AGENT_FAILED", "답을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요."));
+        ChatStage.bind(job.stage());
         try {
             done = new View(jobId, Status.DONE, work.get(), null);
         } catch (LlmException e) {
@@ -149,6 +160,7 @@ public class ChatJobs implements AutoCloseable {
             log.warn("agent chat failed type={}", e.getClass().getSimpleName());
         } finally {
             // Error(OutOfMemoryError 등)가 나도 PENDING으로 남아 그 학생이 계속 CHAT_IN_PROGRESS가 되지 않게
+            ChatStage.unbind(); // 스레드는 다음 작업에 다시 쓰인다
             job.view().set(done);
             job.doneAt().set(clock.instant());
             runningByOwner.remove(job.owner(), jobId);
