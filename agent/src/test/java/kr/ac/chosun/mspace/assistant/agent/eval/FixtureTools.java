@@ -218,6 +218,9 @@ final class FixtureTools implements ToolGateway {
                 if (room.isEmpty() || args.get("startAt") == null || args.get("endAt") == null) {
                     return error("INVALID_ARGUMENT", "방·시작·끝을 모두 넣어 주세요.");
                 }
+                if (people.isEmpty() && (room.get() < 1 || room.get() > 5)) {
+                    return error("ROOM_NOT_FOUND", "없는 방 번호예요. 빈방 찾기에서 다시 골라 주세요.");
+                }
                 // 인원을 빼면 진짜 도구처럼 방 인원 범위로 카드를 낸다(#132)
                 summary = "%d번 방, %s–%s, %s으로 예약할까요?".formatted(room.get(), args.get("startAt"), args.get("endAt"),
                         people(room.get(), people));
@@ -229,6 +232,9 @@ final class FixtureTools implements ToolGateway {
                 Optional<Integer> people = intArg(args.get("headcount"));
                 if (room.isEmpty() || args.get("endAt") == null) {
                     return error("INVALID_ARGUMENT", "방·끝 시각을 모두 넣어 주세요.");
+                }
+                if (people.isEmpty() && (room.get() < 1 || room.get() > 5)) {
+                    return error("ROOM_NOT_FOUND", "없는 방 번호예요. 빈방 찾기에서 다시 골라 주세요.");
                 }
                 summary = "%d번 방을 지금부터 %s까지 %s으로 바로 쓸까요?".formatted(room.get(), args.get("endAt"),
                         people(room.get(), people));

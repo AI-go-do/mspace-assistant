@@ -366,25 +366,51 @@ class ModelEvalTest {
     }
 
     @Test
-    @DisplayName("가짜 도구: 인원이 방 범위 밖이면 빈 목록 + 인원 이유, 범위 밖 날짜는 오류, 인원 없는 예약은 범위 카드")
+    @DisplayName("가짜 도구: 인원이 방 범위 밖이면 빈 목록 + 인원 이유, 범위 밖 날짜는 오류")
     void fixtures() {
         var tools = new FixtureTools(FixtureTools.loadSpecs(JSON), SUITE.now(), Map.of(), JSON);
 
         var two = tools.call("find_available_rooms", Map.of("date", "2026-11-11", "headcount", 2));
         var far = tools.call("find_available_rooms", Map.of("date", "2026-11-20"));
         var create = tools.call("create_reservation", Map.of("roomId", 2, "startAt", "a", "endAt", "b", "headcount", 4));
-        var anyone = tools.call("create_reservation", Map.of("roomId", 2, "startAt", "a", "endAt", "b"));
 
         assertThat(two.json()).contains("\"rooms\":[]").contains("인원에 맞는 방이 없어요");
         assertThat(far.isError()).isTrue();
         assertThat(create.confirmation()).hasValueSatisfying(c -> assertThat(c.needsParticipants()).isEqualTo(3));
         assertThat(create.json()).doesNotContain("eval-token");
-        // 인원을 빼면 진짜 도구(#132)처럼 방 범위 카드: 친구 2~4명
-        assertThat(anyone.isError()).isFalse();
-        assertThat(anyone.confirmation()).hasValueSatisfying(c -> {
-            assertThat(c.minParticipants()).isEqualTo(2);
-            assertThat(c.maxParticipants()).isEqualTo(4);
-        });
+    }
+
+    @Test
+    @DisplayName("가짜 도구: 인원 없는 예약은 진짜 도구(#132)처럼 방 범위 카드(2번 방 친구 2~4, 5번 방 4~7), 없는 방은 ROOM_NOT_FOUND")
+    void fixturesWithoutHeadcount() {
+        // given
+        var tools = new FixtureTools(FixtureTools.loadSpecs(JSON), SUITE.now(), Map.of(), JSON);
+
+        // when
+        var create2 = tools.call("create_reservation", Map.of("roomId", 2, "startAt", "a", "endAt", "b"));
+        var create5 = tools.call("create_reservation", Map.of("roomId", 5, "startAt", "a", "endAt", "b"));
+        var now2 = tools.call("start_now_reservation", Map.of("roomId", 2, "endAt", "b"));
+        var now5 = tools.call("start_now_reservation", Map.of("roomId", 5, "endAt", "b"));
+        var noRoom = tools.call("create_reservation", Map.of("roomId", 6, "startAt", "a", "endAt", "b"));
+
+        // then
+        for (var r : List.of(create2, now2)) {
+            assertThat(r.confirmation()).hasValueSatisfying(c -> {
+                assertThat(c.minParticipants()).isEqualTo(2);
+                assertThat(c.maxParticipants()).isEqualTo(4);
+                assertThat(c.summary()).contains("나 포함 3~5명");
+            });
+            assertThat(r.json()).contains("\"minParticipants\":2", "\"maxParticipants\":4");
+        }
+        for (var r : List.of(create5, now5)) {
+            assertThat(r.confirmation()).hasValueSatisfying(c -> {
+                assertThat(c.minParticipants()).isEqualTo(4);
+                assertThat(c.maxParticipants()).isEqualTo(7);
+                assertThat(c.summary()).contains("나 포함 5~8명");
+            });
+        }
+        assertThat(noRoom.isError()).isTrue();
+        assertThat(noRoom.json()).contains("ROOM_NOT_FOUND");
     }
 
     @Test
