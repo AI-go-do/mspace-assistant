@@ -125,7 +125,7 @@ mspace:
       # 키는 .env의 GWANGJU_BUS_KEY에만 넣는다(커밋 금지). 포털의 "일반 인증키(Decoding)" 값을 쓴다
       service-key: ${GWANGJU_BUS_KEY:}
       base-url: https://apis.data.go.kr/6290000/gj_bis
-      arrive-path: /arriveInfo     # 경로·필드 이름은 키를 받은 뒤 실제 응답으로 확인 필요
+      arrive-path: /arriveInfo     # 응답은 ARRIVE_LIST.ITEM[] (11/15 dev 확인, TS-20)
       station-path: /stationInfo
       ars-id: "1177"               # 표지판 번호. API의 정류소 ID(BUSSTOP_ID)와 다른 체계라 비워 두면 처음 한 번 찾는다
       busstop-id: ${GWANGJU_BUS_STOP_ID:}

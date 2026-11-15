@@ -23,13 +23,17 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 광주 버스정보 공공 API (공공데이터포털 15157923, 무료). 학교 정류장 번호만 보내고 학생 정보는 보내지 않는다.
- * 필드 이름(BUSSTOP_LIST·LINE_NAME·REMAIN_MIN·REMAIN_STOP, STATION_LIST·ARS_ID·BUSSTOP_ID)은 광주 BIS의 기존 응답 모양을 따랐고,
- * 키를 받은 뒤 실제 응답으로 확인해야 한다 (확인 필요). 모양이 다르면 지어내지 않고 실패로 돌려준다.
+ * 실제 응답(11/15 dev에서 키로 확인)은 목록을 한 겹 더 싼다: 도착은 {@code ARRIVE_LIST.ITEM[]}, 정류소는 {@code STATION_LIST.ITEM[]}.
+ * 예전 광주 BIS 모양({@code BUSSTOP_LIST[]}, ITEM 없음)도 같이 읽는다. 항목 필드(LINE_NAME·REMAIN_MIN·REMAIN_STOP, ARS_ID·BUSSTOP_ID)는
+ * 예전 모양을 따랐다. 모양이 다르면 지어내지 않고 실패로 돌려준다.
  */
 @Component
 class GwangjuBusClient implements BusArrivalPort {
 
     private static final Logger log = LoggerFactory.getLogger(GwangjuBusClient.class);
+
+    private static final String ARRIVE_LIST = "ARRIVE_LIST";
+    private static final String ITEM = "ITEM";
 
     private final RestClient rest;
     private final JsonMapper json;
@@ -150,9 +154,11 @@ class GwangjuBusClient implements BusArrivalPort {
             }
             JsonNode rows = root.findValue("ROW_COUNT") != null ? root.findValue("ROW_COUNT") : root.findValue("ROWCOUNT");
             int rowCount = rows == null ? -1 : rows.asInt(-1);
-            List<JsonNode> items = list(body, "BUSSTOP_LIST");
-            // 모양을 모르는 응답(오류 XML 등)이나 "N건"이라면서 목록이 없는 응답은 "오는 버스 없음"으로 바꾸지 않는다
-            if (items.isEmpty() && rowCount != 0) {
+            String name = root.findValue(ARRIVE_LIST) != null ? ARRIVE_LIST : "BUSSTOP_LIST";
+            List<JsonNode> items = list(body, name);
+            // 모양을 모르는 응답(오류 XML 등)이나 "N건"이라면서 목록이 없는 응답은 "오는 버스 없음"으로 바꾸지 않는다.
+            // 목록 칸이 있고 ITEM이 빈 배열이면(건수 칸이 없어도) 정상 0건이다
+            if (items.isEmpty() && rowCount != 0 && !emptyItems(root.findValue(name))) {
                 return Optional.empty();
             }
             List<BusArrivals.Bus> buses = new ArrayList<>();
@@ -171,13 +177,16 @@ class GwangjuBusClient implements BusArrivalPort {
         }
     }
 
-    /** 이름이 같은 배열을 어디에 있든 찾는다 (응답을 한 겹 더 감싸는 경우가 있어서). 하나뿐이면 객체도 받는다 */
+    /** 이름이 같은 목록을 어디에 있든 찾는다. {@code {"ITEM":[...]}}처럼 한 겹 더 싸여 있으면 ITEM을 푼다. 하나뿐이면 객체도 받는다 */
     private List<JsonNode> list(String body, String name) {
         if (body == null) {
             return List.of();
         }
         JsonNode node = json.readTree(body).findValue(name);
-        if (node == null) {
+        if (node != null && node.isObject() && node.has(ITEM)) {
+            node = node.get(ITEM);
+        }
+        if (node == null || node.isNull()) {
             return List.of();
         }
         List<JsonNode> out = new ArrayList<>();
@@ -187,6 +196,15 @@ class GwangjuBusClient implements BusArrivalPort {
             out.add(node);
         }
         return out;
+    }
+
+    /** {@code {"ITEM":[]}}처럼 목록 칸이 분명히 비어 있는가 */
+    private static boolean emptyItems(JsonNode listNode) {
+        if (listNode == null) {
+            return false;
+        }
+        JsonNode items = listNode.isObject() ? listNode.get(ITEM) : listNode;
+        return items != null && items.isArray() && items.isEmpty();
     }
 
     private static String text(JsonNode n, String field) {
