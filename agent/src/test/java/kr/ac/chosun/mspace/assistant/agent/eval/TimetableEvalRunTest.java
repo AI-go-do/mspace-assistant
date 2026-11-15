@@ -50,7 +50,7 @@ class TimetableEvalRunTest {
     @EnabledIfEnvironmentVariable(named = "EVAL_TIMETABLE", matches = ".+")
     @EnabledIfSystemProperty(named = "eval", matches = "true")
     @DisplayName("시간표 사진 읽기 진짜 모델 평가 (EVAL_TIMETABLE이 있을 때만)")
-    void run() throws IOException, URISyntaxException {
+    void run() throws IOException, URISyntaxException, InterruptedException {
         JsonMapper json = JsonMapper.builder().build();
         String model = env("EVAL_TIMETABLE_MODEL", "gemini-3.5-flash-lite");
         GeminiImageReader reader = new GeminiImageReader(new GeminiProperties(null, model, System.getenv("GEMINI_API_KEY"), Duration.ofSeconds(60)));
@@ -196,8 +196,8 @@ class TimetableEvalRunTest {
         return v == null || v.isBlank() ? fallback : v;
     }
 
-    /** 분당 한도 여유를 두고 5초 쉰다 (평가 실행에서만, -Deval=true) */
-    private static void pause() {
-        java.util.concurrent.locks.LockSupport.parkNanos(java.time.Duration.ofSeconds(5).toNanos());
+    /** 분당 한도 여유를 두고 5초 쉰다 (평가 실행에서만, -Deval=true). 끊기면 평가를 멈춘다 */
+    private static void pause() throws InterruptedException {
+        java.util.concurrent.TimeUnit.SECONDS.sleep(5);
     }
 }
