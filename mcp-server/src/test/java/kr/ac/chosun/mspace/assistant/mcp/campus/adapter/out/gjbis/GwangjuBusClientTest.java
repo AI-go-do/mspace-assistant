@@ -107,6 +107,35 @@ class GwangjuBusClientTest {
         assertThat(concurrentCalls(500, "{}")).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("인증키의 +·/·=는 엄격히 인코딩해 보낸다 (+가 공백으로 읽히면 인증 실패)")
+    void serviceKeyStrictlyEncoded() throws Exception {
+        // given: 키에 +·/·=가 든 가짜 API
+        var query = new java.util.concurrent.atomic.AtomicReference<String>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/arriveInfo", ex -> {
+            query.set(ex.getRequestURI().getRawQuery());
+            byte[] out = "{\"ROW_COUNT\":0}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        server.start();
+        try {
+            var c = new GwangjuBusClient(
+                    new CampusProperties(null, null, new CampusProperties.CityBus("a+b/c==",
+                            "http://127.0.0.1:" + server.getAddress().getPort(), null, null, null, "2873", null,
+                            Duration.ofSeconds(3), Duration.ofSeconds(30))),
+                    JsonMapper.builder().build(), Clock.systemUTC());
+            // when
+            c.arrivals();
+            // then
+            assertThat(query.get()).contains("serviceKey=a%2Bb%2Fc%3D%3D");
+        } finally {
+            server.stop(0);
+        }
+    }
+
     /** 가짜 도착 API를 띄우고 8명이 동시에 물은 뒤 서버가 받은 호출 수를 돌려준다 */
     private int concurrentCalls(int status, String body) throws Exception {
         AtomicInteger hits = new AtomicInteger();

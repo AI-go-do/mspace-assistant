@@ -125,11 +125,12 @@ class GwangjuBusClient implements BusArrivalPort {
 
     private String get(String path, String param, String value) {
         return rest.get().uri(b -> {
-            b.path(path).queryParam("serviceKey", props.serviceKey()).queryParam("resultType", "json");
+            // 키를 URI 변수로 넘겨야 +·/·=가 엄격히 인코딩된다 (그대로 붙이면 +가 공백으로 읽혀 인증 실패)
+            b.path(path).queryParam("serviceKey", "{serviceKey}").queryParam("resultType", "json");
             if (param != null) {
                 b.queryParam(param, value);
             }
-            return b.build();
+            return b.build(props.serviceKey());
         }).retrieve().body(String.class);
     }
 

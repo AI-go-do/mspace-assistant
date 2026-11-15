@@ -90,7 +90,8 @@ class KmaWeatherClient implements WeatherPort {
             LocalDate baseDate = nowSeoul.toLocalTime().isBefore(FIRST_READY) ? nowSeoul.toLocalDate().minusDays(1) : nowSeoul.toLocalDate();
             String baseTime = nowSeoul.toLocalTime().isBefore(FIRST_READY) ? "2300" : "0200";
             String body = rest.get().uri(b -> b.path("/getVilageFcst")
-                            .queryParam("serviceKey", props.serviceKey())
+                            // 키를 URI 변수로 넘겨야 +·/·=가 엄격히 인코딩된다 (그대로 붙이면 +가 공백으로 읽혀 인증 실패)
+                            .queryParam("serviceKey", "{serviceKey}")
                             .queryParam("pageNo", 1)
                             .queryParam("numOfRows", 1000)
                             .queryParam("dataType", "JSON")
@@ -98,7 +99,7 @@ class KmaWeatherClient implements WeatherPort {
                             .queryParam("base_time", baseTime)
                             .queryParam("nx", nx)
                             .queryParam("ny", ny)
-                            .build())
+                            .build(props.serviceKey()))
                     .retrieve().body(String.class);
             Optional<Forecast> parsed = parse(body, nowSeoul);
             parsed.ifPresent(f -> cached.set(new Cached(now, f)));

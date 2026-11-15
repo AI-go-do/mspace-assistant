@@ -56,6 +56,10 @@ public record CampusProperties(Weather weather, Shuttle shuttle, CityBus cityBus
             timeout = timeout == null ? Duration.ofSeconds(3) : timeout;
             umbrellaPercent = umbrellaPercent <= 0 ? 50 : umbrellaPercent;
             cache = cache == null ? Duration.ofMinutes(10) : cache;
+            // 키는 주소 뒤에 붙어 가므로 평문 HTTP로 보내지 않는다 (버스와 같은 규칙, 테스트용 로컬 가짜 서버만 예외)
+            if (!serviceKey.isEmpty() && !CityBus.safe(kmaBaseUrl)) {
+                throw new IllegalArgumentException("기상청 인증키가 있으면 주소는 https여야 해요");
+            }
         }
 
         /** 실제로 쓸 예보 서버. auto면 키가 있을 때 기상청, 없으면 Open-Meteo */

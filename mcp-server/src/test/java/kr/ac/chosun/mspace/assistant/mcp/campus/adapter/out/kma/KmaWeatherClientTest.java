@@ -103,4 +103,14 @@ class KmaWeatherClientTest {
         assertThat(CampusProperties.Weather.resolve("open-meteo", "abc")).isEqualTo("open-meteo");
         assertThat(CampusProperties.Weather.resolve("KMA", "")).isEqualTo("kma");
     }
+
+    @Test
+    @DisplayName("기상청 키가 있으면 주소는 https여야 한다 (로컬 가짜 서버만 http 허용)")
+    void httpsOnlyWithKey() {
+        // given / when / then
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> new CampusProperties.Weather(true, "kma", "k", "http://evil.example.com",
+                null, 0, 0, null, null, 0, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(new CampusProperties.Weather(true, "kma", "k", "http://127.0.0.1:9", null, 0, 0, null, null, 0, null)
+                .kmaBaseUrl()).isEqualTo("http://127.0.0.1:9");
+    }
 }
