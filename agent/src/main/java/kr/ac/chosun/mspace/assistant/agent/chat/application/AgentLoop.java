@@ -218,35 +218,14 @@ public class AgentLoop {
                 try {
                     reply = llm.chat(system, conversation, session.tools());
                 } catch (LlmException e) {
-                    if (!progress.hasCards()) {
-                        throw e;
-                    }
-                    // 카드는 이미 만들어졌다(확인 토큰 발급, 대표자 확인). 모델 답만 실패했으니 카드는 화면에 준다
-                    log.warn("agent llm failed after cards code={}", e.code());
-                    return progress.result(CARDS_ONLY_REPLY, false);
+                    return cardsOnly(e, progress);
                 }
                 if (!reply.wantsTools()) {
-                    if (progress.confirmations.isEmpty() && progress.nudged) {
-                        // 바로잡은 뒤에도 확인 카드가 없으면(입실 번호 카드는 따로) 카드 주장과 "[확인]" 안내를 지운다 (주장 없이 [확인]만 남은 답 포함)
-                        if (ReplyPolish.claimsConfirmCard(reply.text(), progress.hasCards())) {
-                            log.warn("agent card claim without card");
-                        }
-                        return progress.result(grounded(ReplyPolish.dropCardClaims(ReplyPolish.stripFooters(reply.text()), progress.hasCards()), progress.lookedUpAt,
-                                progress.usedSchedule), false);
-                    }
-                    if (progress.confirmations.isEmpty() && ReplyPolish.claimsConfirmCard(reply.text(), progress.hasCards())) {
-                        // 쓰기 도구를 안 불렀는데 "카드를 띄웠어요"라고 하면 화면에는 카드가 없다 (평가 C30·C36).
-                        // 한 번만 바로잡아 다시 묻는다. 이 두 줄은 기억에 남기지 않는다(다음 채팅이 따라 하지 않게)
-                        progress.nudged = true;
-                        LlmMessage said = new LlmMessage.Assistant(PrivacyMask.mask(reply.text()), List.of());
-                        LlmMessage nudge = new LlmMessage.User(NO_CARD_NUDGE);
-                        conversation.add(said);
-                        conversation.add(nudge);
-                        progress.scratch.add(said);
-                        progress.scratch.add(nudge);
+                    ChatResult done = finalAnswer(reply, progress, conversation);
+                    if (done == null) {
                         continue;
                     }
-                    return progress.result(grounded(reply.text(), progress.lookedUpAt, progress.usedSchedule), false);
+                    return done;
                 }
                 if (progress.calls + reply.toolCalls().size() > props.maxToolCalls()) {
                     log.warn("agent tool limit reached calls={} max={}", progress.calls, props.maxToolCalls());
@@ -260,6 +239,42 @@ public class AgentLoop {
                 }
             }
         }
+    }
+
+    /** 모델 호출이 실패했을 때: 카드가 이미 만들어졌으면(확인 토큰 발급, 대표자 확인) 카드만 화면에 주고, 아니면 실패를 그대로 올린다 */
+    private ChatResult cardsOnly(LlmException e, Progress progress) {
+        if (!progress.hasCards()) {
+            throw e;
+        }
+        log.warn("agent llm failed after cards code={}", e.code());
+        return progress.result(CARDS_ONLY_REPLY, false);
+    }
+
+    /**
+     * 도구를 더 부르지 않는 모델 답을 마무리한다. 카드 없이 "카드를 띄웠어요"라고 하면 한 번만 바로잡아 다시 묻도록 대화에 붙이고 null.
+     * 이 두 줄은 기억에 남기지 않는다(다음 채팅이 따라 하지 않게)
+     */
+    private ChatResult finalAnswer(LlmReply reply, Progress progress, List<LlmMessage> conversation) {
+        if (progress.confirmations.isEmpty() && progress.nudged) {
+            // 바로잡은 뒤에도 확인 카드가 없으면(입실 번호 카드는 따로) 카드 주장과 "[확인]" 안내를 지운다 (주장 없이 [확인]만 남은 답 포함)
+            if (ReplyPolish.claimsConfirmCard(reply.text(), progress.hasCards())) {
+                log.warn("agent card claim without card");
+            }
+            return progress.result(grounded(ReplyPolish.dropCardClaims(ReplyPolish.stripFooters(reply.text()), progress.hasCards()), progress.lookedUpAt,
+                    progress.usedSchedule), false);
+        }
+        if (progress.confirmations.isEmpty() && ReplyPolish.claimsConfirmCard(reply.text(), progress.hasCards())) {
+            // 쓰기 도구를 안 불렀는데 "카드를 띄웠어요"라고 하면 화면에는 카드가 없다 (평가 C30·C36)
+            progress.nudged = true;
+            LlmMessage said = new LlmMessage.Assistant(PrivacyMask.mask(reply.text()), List.of());
+            LlmMessage nudge = new LlmMessage.User(NO_CARD_NUDGE);
+            conversation.add(said);
+            conversation.add(nudge);
+            progress.scratch.add(said);
+            progress.scratch.add(nudge);
+            return null;
+        }
+        return progress.result(grounded(reply.text(), progress.lookedUpAt, progress.usedSchedule), false);
     }
 
     /**

@@ -28,6 +28,8 @@ public class ReadTimetableImage {
     /** mcp-server PUT 검사(max-classes 40, max-name-chars 30)와 같게. 초안이 통과하고 저장이 거절되면 학생이 원인을 모른다 */
     static final int MAX_CLASSES = 40;
     static final int MAX_NAME = 30;
+    /** 모델 답에서 상자 좌표 필드 이름 (Gemini box_2d 규약) */
+    static final String BOX_2D = "box_2d";
 
     private static final Set<String> DAYS = Set.of("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN");
     private static final DateTimeFormatter HHMM = DateTimeFormatter.ofPattern("HH:mm");
@@ -163,7 +165,7 @@ public class ReadTimetableImage {
             List<TimetableGeometry.HourLabel> labels = new ArrayList<>();
             for (JsonNode h : hours) {
                 JsonNode hour = h.path("hour");
-                Optional<TimetableGeometry.Box> box = box(h.path("box_2d"));
+                Optional<TimetableGeometry.Box> box = box(h.path(BOX_2D));
                 if (hour.isNumber() && box.isPresent()) {
                     labels.add(new TimetableGeometry.HourLabel(hour.asInt(), box.get()));
                 }
@@ -186,7 +188,7 @@ public class ReadTimetableImage {
             if (classes.isArray()) {
                 for (JsonNode c : classes) {
                     LocalTime model = time(c.path("startTime").asString(""));
-                    Optional<double[]> edges = box(c.path("box_2d")).flatMap(b -> geometry.measure(b, calibration));
+                    Optional<double[]> edges = box(c.path(BOX_2D)).flatMap(b -> geometry.measure(b, calibration));
                     if (model != null && edges.isPresent()) {
                         diffs.add(model.toSecondOfDay() / 3600.0 - calibration.hourAt(edges.get()[0]));
                     }
@@ -249,7 +251,7 @@ public class ReadTimetableImage {
         String day = c.path("dayOfWeek").asString("").trim().toUpperCase(Locale.ROOT);
         LocalTime start = time(c.path("startTime").asString(""));
         LocalTime end = time(c.path("endTime").asString(""));
-        Optional<LocalTime[]> measured = measurer.times(c.path("box_2d"), start);
+        Optional<LocalTime[]> measured = measurer.times(c.path(BOX_2D), start);
         if (measured.isPresent()) {
             start = measured.get()[0];
             end = measured.get()[1];

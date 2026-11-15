@@ -8,6 +8,7 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.CampusProperties;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.Forecast;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.WeatherPort;
@@ -30,11 +31,13 @@ class OpenMeteoWeatherClient implements WeatherPort {
 
     private static final Logger log = LoggerFactory.getLogger(OpenMeteoWeatherClient.class);
 
+    private static final String WEATHER_CODE = "weather_code";
+
     private final RestClient rest;
     private final JsonMapper json;
     private final CampusProperties.Weather props;
     private final Clock clock;
-    private volatile Cached cached;
+    private final AtomicReference<Cached> cached = new AtomicReference<>();
 
     OpenMeteoWeatherClient(CampusProperties props, JsonMapper json, Clock clock) {
         this.props = props.weather();
@@ -51,7 +54,7 @@ class OpenMeteoWeatherClient implements WeatherPort {
 
     @Override
     public Optional<Forecast> forecast() {
-        Cached c = cached;
+        Cached c = cached.get();
         Instant now = clock.instant();
         // 서울 날짜가 바뀌면 남은 시간과 상관없이 새로 받는다 (23:59에 받은 예보에는 모레가 없다)
         if (c != null && c.at().plus(props.cache()).isAfter(now) && seoulDate(c.at()).equals(seoulDate(now))) {
@@ -70,7 +73,7 @@ class OpenMeteoWeatherClient implements WeatherPort {
                             .build())
                     .retrieve().body(String.class);
             Optional<Forecast> parsed = parse(body);
-            parsed.ifPresent(f -> cached = new Cached(now, f));
+            parsed.ifPresent(f -> cached.set(new Cached(now, f)));
             ok = parsed.isPresent();
             return parsed;
         } catch (RestClientException e) {
@@ -95,7 +98,7 @@ class OpenMeteoWeatherClient implements WeatherPort {
             List<Forecast.Day> days = new ArrayList<>();
             for (int i = 0; i < dates.size(); i++) {
                 days.add(new Forecast.Day(LocalDate.parse(dates.get(i).asString()),
-                        intAt(daily.path("weather_code"), i), doubleAt(daily.path("temperature_2m_min"), i),
+                        intAt(daily.path(WEATHER_CODE), i), doubleAt(daily.path("temperature_2m_min"), i),
                         doubleAt(daily.path("temperature_2m_max"), i), intAt(daily.path("precipitation_probability_max"), i)));
             }
             if (days.isEmpty()) {
@@ -103,7 +106,7 @@ class OpenMeteoWeatherClient implements WeatherPort {
             }
             JsonNode current = root.path("current");
             Double nowTemp = current.path("temperature_2m").isNumber() ? current.path("temperature_2m").asDouble() : null;
-            Integer nowCode = current.path("weather_code").isNumber() ? current.path("weather_code").asInt() : null;
+            Integer nowCode = current.path(WEATHER_CODE).isNumber() ? current.path(WEATHER_CODE).asInt() : null;
             return Optional.of(new Forecast(nowTemp, nowCode, List.copyOf(days)));
         } catch (JacksonException | DateTimeParseException e) {
             log.warn("weather 응답 해석 실패 cause={}", e.getClass().getSimpleName());

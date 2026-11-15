@@ -37,7 +37,7 @@ public class CampusShuttle {
         ZonedDateTime now = ZonedDateTime.now(clock.withZone(kr.ac.chosun.mspace.assistant.mcp.common.SeoulTime.ZONE));
         LocalDate day = date == null ? now.toLocalDate() : date;
         // 오늘 기본값은 초까지 그대로 비교한다: 12:10:45에 12:10 차를 "다음 차"로 안내하지 않게 (HH:mm은 응답에서만)
-        LocalTime from = after != null ? after : day.equals(now.toLocalDate()) ? now.toLocalTime() : LocalTime.MIN;
+        LocalTime from = startFrom(after, day, now);
         String dayName = day.getDayOfWeek().getDisplayName(TextStyle.SHORT, Locale.KOREAN);
         CampusProperties.Shuttle shuttle = props.shuttle();
         if (shuttle.routes().isEmpty()) {
@@ -46,21 +46,37 @@ public class CampusShuttle {
         List<ShuttleTimes.RouteTimes> routes = shuttle.routes().stream()
                 .filter(r -> r.runs(shuttle.season()) && r.days().contains(day.getDayOfWeek())
                         && (!r.departures().isEmpty() || !r.windows().isEmpty()))
-                .map(r -> {
-                    CampusProperties.Window running = r.runningAt(from);
-                    List<LocalTime> next = r.departures().stream().filter(t -> !t.isBefore(from)).limit(NEXT_COUNT).toList();
-                    CampusProperties.Window upcoming = running == null ? r.upcomingAfter(from) : null;
-                    if (upcoming != null && !next.isEmpty() && !upcoming.from().isBefore(next.getFirst())) {
-                        upcoming = null; // 정해진 출발이 먼저면 그걸로 충분하다
-                    }
-                    return new ShuttleTimes.RouteTimes(r.name(), r.stop(), next.stream().map(CampusShuttle::hhmm).toList(),
-                            r.departures().isEmpty() ? null : hhmm(r.departures().getLast()),
-                            running == null ? null : running.text(), upcoming == null ? null : upcoming.text());
-                })
+                .map(r -> routeTimes(r, from))
                 .toList();
-        String note = routes.isEmpty() ? NO_SERVICE_NOTE
-                : routes.stream().allMatch(r -> r.next().isEmpty() && r.running() == null && r.upcoming() == null) ? NONE_LEFT_NOTE : null;
+        String note = note(routes);
         return new ShuttleTimes(day, dayName, hhmm(from), null, routes, shuttle.basis(), note);
+    }
+
+    private static LocalTime startFrom(LocalTime after, LocalDate day, ZonedDateTime now) {
+        if (after != null) {
+            return after;
+        }
+        return day.equals(now.toLocalDate()) ? now.toLocalTime() : LocalTime.MIN;
+    }
+
+    private static ShuttleTimes.RouteTimes routeTimes(CampusProperties.Route r, LocalTime from) {
+        CampusProperties.Window running = r.runningAt(from);
+        List<LocalTime> next = r.departures().stream().filter(t -> !t.isBefore(from)).limit(NEXT_COUNT).toList();
+        CampusProperties.Window upcoming = running == null ? r.upcomingAfter(from) : null;
+        if (upcoming != null && !next.isEmpty() && !upcoming.from().isBefore(next.getFirst())) {
+            upcoming = null; // 정해진 출발이 먼저면 그걸로 충분하다
+        }
+        return new ShuttleTimes.RouteTimes(r.name(), r.stop(), next.stream().map(CampusShuttle::hhmm).toList(),
+                r.departures().isEmpty() ? null : hhmm(r.departures().getLast()),
+                running == null ? null : running.text(), upcoming == null ? null : upcoming.text());
+    }
+
+    private static String note(List<ShuttleTimes.RouteTimes> routes) {
+        if (routes.isEmpty()) {
+            return NO_SERVICE_NOTE;
+        }
+        boolean noneLeft = routes.stream().allMatch(r -> r.next().isEmpty() && r.running() == null && r.upcoming() == null);
+        return noneLeft ? NONE_LEFT_NOTE : null;
     }
 
     private static String hhmm(LocalTime t) {

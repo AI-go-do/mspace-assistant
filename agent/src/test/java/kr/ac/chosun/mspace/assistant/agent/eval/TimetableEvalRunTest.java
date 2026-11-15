@@ -97,9 +97,9 @@ class TimetableEvalRunTest {
             }
             for (int run = 1; run <= runs; run++) {
                 String t1 = call(reader, v1, mime, bytes);
-                Thread.sleep(5000);  // 분당 한도(15회) 여유
+                pause();  // 분당 한도(15회) 여유
                 String t2 = call(reader, service.instruction(), mime, bytes);
-                Thread.sleep(5000);
+                pause();
                 // 한도·장애로 답이 없으면 0점으로 섞지 않고 실패로 따로 센다(모델이 못 읽은 것과 구분)
                 add(rows, failures, detail, label, run, "v1 · 모델 시각 (기준)", t1 == null ? null : service.modelTimes(t1), answers, t1, outside);
                 add(rows, failures, detail, label, run, "v2 · 모델 시각 (지시문만)", t2 == null ? null : service.modelTimes(t2), answers, t2, outside);
@@ -194,5 +194,10 @@ class TimetableEvalRunTest {
     private static String env(String name, String fallback) {
         String v = System.getenv(name);
         return v == null || v.isBlank() ? fallback : v;
+    }
+
+    /** 분당 한도 여유를 두고 5초 쉰다 (평가 실행에서만, -Deval=true). 끊기면 평가를 멈춘다 */
+    private static void pause() throws InterruptedException {
+        java.util.concurrent.TimeUnit.SECONDS.sleep(5);
     }
 }

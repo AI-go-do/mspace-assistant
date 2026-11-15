@@ -66,12 +66,12 @@ public record CampusProperties(Weather weather, Shuttle shuttle, CityBus cityBus
                           String busstopId, String stopName, Duration timeout, Duration cache) {
 
         public CityBus {
-            serviceKey = serviceKey == null ? "" : serviceKey.strip();
-            baseUrl = baseUrl == null || baseUrl.isBlank() ? "https://apis.data.go.kr/6290000/gj_bis" : baseUrl.strip();
-            arrivePath = arrivePath == null || arrivePath.isBlank() ? "/arriveInfo" : arrivePath.strip();
-            stationPath = stationPath == null || stationPath.isBlank() ? "/stationInfo" : stationPath.strip();
-            arsId = arsId == null || arsId.isBlank() ? "1177" : arsId.strip();
-            busstopId = busstopId == null ? "" : busstopId.strip();
+            serviceKey = orDefault(serviceKey, "");
+            baseUrl = orDefault(baseUrl, "https://apis.data.go.kr/6290000/gj_bis");
+            arrivePath = orDefault(arrivePath, "/arriveInfo");
+            stationPath = orDefault(stationPath, "/stationInfo");
+            arsId = orDefault(arsId, "1177");
+            busstopId = orDefault(busstopId, "");
             stopName = stopName == null || stopName.isBlank() ? "IT융합대학" : stopName;
             timeout = timeout == null ? Duration.ofSeconds(3) : timeout;
             cache = cache == null ? Duration.ofSeconds(30) : cache;
@@ -79,6 +79,11 @@ public record CampusProperties(Weather weather, Shuttle shuttle, CityBus cityBus
             if (!serviceKey.isBlank() && !safe(baseUrl)) {
                 throw new IllegalArgumentException("시내버스 API 키가 있으면 주소는 https여야 해요");
             }
+        }
+
+        /** 비었으면 기본값, 아니면 앞뒤 공백을 뗀 값 */
+        private static String orDefault(String value, String fallback) {
+            return value == null || value.isBlank() ? fallback : value.strip();
         }
 
         /** https면 통과, http는 호스트가 정확히 localhost·127.0.0.1일 때만 (localhost.example.com 같은 우회 막음) */

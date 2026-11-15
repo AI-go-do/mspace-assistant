@@ -177,10 +177,9 @@ class AgentLoopTest {
         assertThat(llm.seen.get(1).getLast()).isInstanceOfSatisfying(LlmMessage.User.class,
                 u -> assertThat(u.text()).startsWith("[안내]"));
         List<LlmMessage> saved = memory.load(MemberKey.of(ME));
-        assertThat(saved).as("바로잡는 [안내]와 거짓 답은 기억에서 빠진다")
+        assertThat(saved).as("바로잡는 [안내]와 거짓 답은 기억에서 빠지고, 학생 말과 도구 호출·결과는 남는다")
                 .noneMatch(m -> m instanceof LlmMessage.User u && u.text().startsWith("[안내]"))
-                .noneMatch(m -> m instanceof LlmMessage.Assistant a && a.text().contains("[확인]을 눌러"));
-        assertThat(saved).as("학생 말과 도구 호출·결과는 남는다")
+                .noneMatch(m -> m instanceof LlmMessage.Assistant a && a.text().contains("[확인]을 눌러"))
                 .anyMatch(m -> m instanceof LlmMessage.User u && u.text().equals("6명으로 늘려 줘"))
                 .anyMatch(m -> m instanceof LlmMessage.ToolResult r && r.name().equals("create_reservation"));
     }
