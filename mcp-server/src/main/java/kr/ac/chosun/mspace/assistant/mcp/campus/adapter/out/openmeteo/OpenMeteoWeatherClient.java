@@ -12,8 +12,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.CampusProperties;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.Forecast;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.WeatherPort;
+import kr.ac.chosun.mspace.assistant.mcp.campus.application.WeatherProviderCondition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -24,9 +26,11 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Open-Meteo 예보 (https://open-meteo.com, 키 없음·비상업 무료). 학교 좌표만 보내고 학생 정보는 보내지 않는다.
+ * 학교 서버에서는 막혀 있어(11/15) 키가 있으면 기상청 어댑터를 쓴다 ({@code provider: auto}).
  * 같은 예보를 여러 학생이 묻으니 설정한 시간(기본 10분) 동안 기억해 둔다 (예보 서버 호출을 줄이고 브리핑을 빠르게).
  */
 @Component
+@Conditional(WeatherProviderCondition.OpenMeteo.class)
 class OpenMeteoWeatherClient implements WeatherPort {
 
     private static final Logger log = LoggerFactory.getLogger(OpenMeteoWeatherClient.class);

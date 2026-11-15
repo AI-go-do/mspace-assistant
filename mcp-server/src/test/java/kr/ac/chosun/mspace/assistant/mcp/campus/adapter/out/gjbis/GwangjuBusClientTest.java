@@ -52,6 +52,47 @@ class GwangjuBusClientTest {
     }
 
     @Test
+    @DisplayName("실제 응답 모양 ARRIVE_LIST.ITEM[]을 읽고 남은 분 순으로 정렬한다")
+    void arriveListWrappedInItem() {
+        // given: 11/15 dev에서 본 모양(목록 이름 ARRIVE_LIST, ITEM으로 한 겹 더 쌈)
+        String body = "{\"ROW_COUNT\":2,\"ARRIVE_LIST\":{\"ITEM\":["
+                + "{\"LINE_NAME\":\"금남57\",\"REMAIN_MIN\":\"9\",\"REMAIN_STOP\":\"4\"},"
+                + "{\"LINE_NAME\":\"419\",\"REMAIN_MIN\":2,\"REMAIN_STOP\":1}]}}";
+        // when / then
+        assertThat(client.parseArrivals(body)).hasValueSatisfying(b -> assertThat(b).extracting("line", "minutes", "stops")
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("419", 2, 1),
+                        org.assertj.core.groups.Tuple.tuple("금남57", 9, 4)));
+    }
+
+    @Test
+    @DisplayName("ARRIVE_LIST.ITEM이 하나면 객체로 와도 읽는다")
+    void arriveListSingleItem() {
+        // given / when / then
+        assertThat(client.parseArrivals("{\"ROW_COUNT\":1,\"ARRIVE_LIST\":{\"ITEM\":{\"LINE_NAME\":\"61\",\"REMAIN_MIN\":5}}}"))
+                .hasValueSatisfying(b -> assertThat(b).extracting("line").containsExactly("61"));
+    }
+
+    @Test
+    @DisplayName("ARRIVE_LIST의 ITEM이 빈 배열이면 건수 칸이 없어도 정상 0건, ITEM 없이 N건이면 실패")
+    void arriveListEmptyAndBroken() {
+        // given / when / then
+        assertThat(client.parseArrivals("{\"ARRIVE_LIST\":{\"ITEM\":[]}}")).hasValueSatisfying(b -> assertThat(b).isEmpty());
+        assertThat(client.parseArrivals("{\"ROW_COUNT\":3,\"ARRIVE_LIST\":{}}")).isEmpty();
+        assertThat(client.parseArrivals("{\"ROW_COUNT\":1,\"ARRIVE_LIST\":{\"ITEM\":[{\"REMAIN_MIN\":3}]}}")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("정류소 목록 STATION_LIST.ITEM[]에서 표지판 번호로 API 정류소 ID를 찾는다")
+    void stationListWrappedInItem() {
+        // given: 한 겹 더 싼 정류소 목록
+        String body = "{\"STATION_LIST\":{\"ITEM\":[{\"ARS_ID\":\"1181\",\"BUSSTOP_ID\":\"6722\"},"
+                + "{\"ARS_ID\":\"1177\",\"BUSSTOP_ID\":6723}]}}";
+        // when / then
+        assertThat(client.findBusstopId(body, "1177")).isEqualTo("6723");
+        assertThat(client.findBusstopId(body, "9999")).isNull();
+    }
+
+    @Test
     @DisplayName("캐시가 빈 순간 동시에 8명이 물어도 도착 API는 한 번만 부른다 (성공)")
     void concurrentSuccessCallsOnce() throws Exception {
         // given: 도착 1건을 주는 가짜 API / when: 8명 동시 조회 / then: 호출 1번
@@ -64,6 +105,35 @@ class GwangjuBusClientTest {
     void concurrentFailureCallsOnce() throws Exception {
         // given: 500을 주는 가짜 API / when: 8명 동시 조회 / then: 호출 1번
         assertThat(concurrentCalls(500, "{}")).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("인증키의 +·/·=는 엄격히 인코딩해 보낸다 (+가 공백으로 읽히면 인증 실패)")
+    void serviceKeyStrictlyEncoded() throws Exception {
+        // given: 키에 +·/·=가 든 가짜 API
+        var query = new java.util.concurrent.atomic.AtomicReference<String>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/arriveInfo", ex -> {
+            query.set(ex.getRequestURI().getRawQuery());
+            byte[] out = "{\"ROW_COUNT\":0}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        server.start();
+        try {
+            var c = new GwangjuBusClient(
+                    new CampusProperties(null, null, new CampusProperties.CityBus("a+b/c==",
+                            "http://127.0.0.1:" + server.getAddress().getPort(), null, null, null, "2873", null,
+                            Duration.ofSeconds(3), Duration.ofSeconds(30))),
+                    JsonMapper.builder().build(), Clock.systemUTC());
+            // when
+            c.arrivals();
+            // then
+            assertThat(query.get()).contains("serviceKey=a%2Bb%2Fc%3D%3D");
+        } finally {
+            server.stop(0);
+        }
     }
 
     /** 가짜 도착 API를 띄우고 8명이 동시에 물은 뒤 서버가 받은 호출 수를 돌려준다 */

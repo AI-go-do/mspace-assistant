@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 public class CampusWeather {
 
     static final String NOTE = "Open-Meteo 예보 기준이에요.";
+    static final String NOTE_KMA = "기상청 단기예보 기준이에요.";
     static final String UNAVAILABLE = "날씨를 불러오지 못했어요. 잠시 후 다시 물어봐 주세요.";
 
     private final WeatherPort weather;
@@ -41,6 +42,7 @@ public class CampusWeather {
         boolean umbrella = d.rainChance() != null && d.rainChance() >= props.weather().umbrellaPercent();
         return new WeatherReport(day, props.weather().place(), WeatherCode.korean(d.code()), d.minTemperature(),
                 d.maxTemperature(), d.rainChance(), umbrella, isToday ? forecast.nowTemperature() : null,
-                isToday ? WeatherCode.korean(forecast.nowCode()) : null, NOTE);
+                isToday ? WeatherCode.korean(forecast.nowCode()) : null,
+                CampusProperties.Weather.KMA.equals(props.weather().resolvedProvider()) ? NOTE_KMA : NOTE);
     }
 }

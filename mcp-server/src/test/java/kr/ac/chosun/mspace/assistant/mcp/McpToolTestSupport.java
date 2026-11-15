@@ -41,6 +41,8 @@ public abstract class McpToolTestSupport {
         registry.add("mspace.core.base-url", core::baseUrl);
         registry.add("mspace.core.timeout", () -> "1s");
         // 날씨 예보 서버도 같은 가짜 서버(/v1/forecast)로. 테스트끼리 결과가 섞이지 않게 기억해 두지 않는다
+        // 서버 환경에 GWANGJU_BUS_KEY가 있어도 테스트는 가짜 Open-Meteo 응답을 쓰게 고정
+        registry.add("mspace.campus.weather.provider", () -> "open-meteo");
         registry.add("mspace.campus.weather.base-url", core::baseUrl);
         registry.add("mspace.campus.weather.cache", () -> "0s");
         registry.add("mspace.campus.weather.timeout", () -> "1s");
