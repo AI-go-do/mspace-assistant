@@ -213,6 +213,7 @@ public class AgentLoop {
                 if ((progress.calls > 0 || progress.nudged) && pastDeadline(deadline, progress.calls)) {
                     return progress.result(TIME_LIMIT_REPLY, true);
                 }
+                ChatStage.report(progress.calls == 0 ? ChatStage.READING : ChatStage.WRITING); // 폴링 응답에 실을 단계
                 LlmReply reply;
                 try {
                     reply = llm.chat(system, conversation, session.tools());
@@ -293,6 +294,7 @@ public class AgentLoop {
             }
             progress.calls++;
             progress.toolNames.add(call.name());
+            ChatStage.tool(call.name());
             long started = System.nanoTime();
             ToolGateway.Outcome outcome = session.call(call.name(), call.arguments());
             if (log.isInfoEnabled()) {
@@ -527,6 +529,10 @@ public class AgentLoop {
                   짧게 묻는다. 차례는 날짜·시각 → 함께할 사람("누구랑 하실 건가요? 나 포함 몇 명이서 쓰실 건가요?")이다.
                   화면이 이 질문 아래 친구 버튼을 띄우고, 학생이 고르면 "나 포함 N명"으로 답이 온다. 길이를 말하지 않았으면
                   2시간으로 보고 답에 "2시간으로 볼게요"라고 적는다. 한 번에 다 말했으면 묻지 않는다.
+                  인원을 물었는데 "아무렇게나", "상관없어", "아무나", "몰라"처럼 수를 정하지 않으면 다시 묻지 않는다.
+                  headcount 없이 빈방을 찾고 headcount 없이 예약을 제안한다. 확인 카드에서 함께 쓸 친구를 넣는데,
+                  친구 수는 대표자(학생 본인)를 뺀 수라 3~5명 방이면 친구 2~4명이다. 결과 notes의 숫자를 그대로 전하고,
+                  최소 인원이 차면 [확인]을 누를 수 있다고 안내한다.
                   "수업 끝나고"는 my_schedule로, "지금 바로"는 start_now_reservation으로 시각이 정해지니 시각을 묻지 않는다.
                   다 모이면 빈방을 찾고, 맞는 방이 있으면 첫 번째 방으로 create_reservation을 제안한다(방을 되묻지 않는다).
                   함께할 친구는 "확인 카드에서 친구 이름을 말하거나 눌러 고르면 돼요"라고 안내하고, 친구 이름을 묻거나 받아 적지 않는다.

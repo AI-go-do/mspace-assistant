@@ -3,6 +3,8 @@ package kr.ac.chosun.mspace.assistant.mcp.confirm;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
@@ -141,5 +143,34 @@ class StartNowFlowTest extends McpToolTestSupport {
         assertThat(response.statusCode()).isEqualTo(400);
         assertThat(response.body()).contains("2명의 학번");
         core.verify(0, postRequestedFor(urlEqualTo("/api/reservations/instant")));
+    }
+
+    @Test
+    @DisplayName("인원을 말하지 않으면 지금 방 현황의 인원 범위로: 함께 쓸 사람 2~4명, 최소를 채우면 실행")
+    void noHeadcountUsesRoomRange() throws Exception {
+        // given
+        OffsetDateTime end = validEnd();
+        OffsetDateTime now = OffsetDateTime.now(ZoneId.of("Asia/Seoul")).truncatedTo(ChronoUnit.SECONDS);
+        core.stubFor(get("/api/rooms/status").willReturn(okJson("""
+                {"now": "%s", "availableCount": 1, "roomCount": 1, "rooms": [
+                  {"roomId": 2, "roomName": "2번 방", "minPeople": 3, "maxPeople": 5, "status": "AVAILABLE",
+                   "currentStartAt": null, "currentEndAt": null, "nextStartAt": null, "presence": "EMPTY"}]}"""
+                .formatted(now.format(ISO)))));
+        core.stubFor(post("/api/reservations/instant").willReturn(aResponse().withStatus(201)
+                .withHeader("Content-Type", "application/json").withBody("""
+                        {"id": 9, "roomId": 2, "startAt": "%s", "endAt": "%s", "status": "BOOKED", "headcount": 3, "accessCode": "482913"}"""
+                        .formatted(end.minusMinutes(40).format(ISO), end.format(ISO)))));
+        CallToolResult result = call(ME, "start_now_reservation", Map.of("roomId", 2, "endAt", end.format(ISO)));
+        assertThat(text(result)).contains("나 포함 3~5명으로 바로 쓸까요?", "\"minParticipants\":2", "\"maxParticipants\":4");
+        String token = token(result);
+
+        // when
+        HttpResponse<String> tooFew = confirm(token, "{\"participantStudentIds\":[\"20230002\"]}");
+        HttpResponse<String> ok = confirm(token, "{\"participantStudentIds\":[\"20230002\",\"20230003\"]}");
+
+        // then
+        assertThat(tooFew.statusCode()).isEqualTo(400);
+        assertThat(ok.statusCode()).isEqualTo(200);
+        core.verify(1, postRequestedFor(urlEqualTo("/api/reservations/instant")));
     }
 }

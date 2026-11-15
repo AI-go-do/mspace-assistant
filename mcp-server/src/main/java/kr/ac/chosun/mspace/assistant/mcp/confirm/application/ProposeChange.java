@@ -6,12 +6,15 @@ import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import kr.ac.chosun.mspace.assistant.mcp.common.CoreApiException;
 import kr.ac.chosun.mspace.assistant.mcp.common.SeoulTime;
 import kr.ac.chosun.mspace.assistant.mcp.common.UserCredential;
 import kr.ac.chosun.mspace.assistant.mcp.reservation.application.MyReservation;
 import kr.ac.chosun.mspace.assistant.mcp.reservation.application.ReservationQueryPort;
 import kr.ac.chosun.mspace.assistant.mcp.reservation.application.ReservationStatus;
+import kr.ac.chosun.mspace.assistant.mcp.room.application.RoomAvailabilityPort;
+import kr.ac.chosun.mspace.assistant.mcp.room.application.RoomStatusPort;
 import org.springframework.stereotype.Service;
 
 /** 쓰기 도구 1단계: 확인안 문장과 확인 토큰을 만든다. 쓰기 API는 부르지 않는다(취소·퇴실은 내 예약 조회만) */
@@ -24,13 +27,17 @@ public class ProposeChange {
     private final ReservationQueryPort reservations;
     private final Clock clock;
     private final ContinueProperties continuation;
+    private final RoomAvailabilityPort roomDays;
+    private final RoomStatusPort roomsNow;
 
     public ProposeChange(ConfirmationStore store, ReservationQueryPort reservations, Clock clock,
-                         ContinueProperties continuation) {
+                         ContinueProperties continuation, RoomAvailabilityPort roomDays, RoomStatusPort roomsNow) {
         this.store = store;
         this.reservations = reservations;
         this.clock = clock;
         this.continuation = continuation;
+        this.roomDays = roomDays;
+        this.roomsNow = roomsNow;
     }
 
     /**
@@ -134,9 +141,13 @@ public class ProposeChange {
         return t.atZone(SeoulTime.ZONE).toOffsetDateTime();
     }
 
+    /**
+     * 예약 확인안. headcount가 null이면("아무렇게나"처럼 인원을 정하지 않음) 방 인원 범위를 core에서 읽어,
+     * 확인 카드가 최소−1 ~ 최대−1명의 학번을 받게 한다(최소를 채워야 [확인]). 학번은 모델로 가지 않는다 (A-5)
+     */
     public Proposal create(UserCredential credential, int roomId, OffsetDateTime startAt, OffsetDateTime endAt,
-                           int headcount) {
-        if (headcount < 1 || !endAt.isAfter(startAt)) {
+                           Integer headcount) {
+        if ((headcount != null && headcount < 1) || !endAt.isAfter(startAt)) {
             throw new CoreApiException("INVALID_REQUEST", "인원은 1명 이상, 끝 시각은 시작보다 뒤여야 해요.");
         }
         OffsetDateTime start = SeoulTime.of(startAt);
@@ -147,22 +158,24 @@ public class ProposeChange {
         if (nextDay) {
             notes.add(MIDNIGHT_NOTE);
         }
-        int others = headcount - 1;
-        if (others > 0) {
-            notes.add("함께 쓰는 " + others + "명의 학번은 확인 화면에서 입력해요.");
-        }
-        String summary = "%d번 방, %s %s–%s, %d명으로 예약할까요?".formatted(
-                roomId, day(start), start.toLocalTime(), end.toLocalTime(), headcount);
-        var issued = store.issue(credential, new PendingAction.Create(roomId, start, end, headcount));
-        return new Proposal(issued.token(), seoul(issued.expiresAt()), summary, notes, others);
+        Others others = headcount != null ? Others.exactly(headcount)
+                : roomDays.findDay(start.toLocalDate(), credential).rooms().stream()
+                        .filter(r -> r.roomId() == roomId).findFirst()
+                        .map(r -> Others.range(r.minPeople(), r.maxPeople()))
+                        .orElseThrow(ProposeChange::roomNotFound);
+        others.note().ifPresent(notes::add);
+        String summary = "%d번 방, %s %s–%s, %s으로 예약할까요?".formatted(
+                roomId, day(start), start.toLocalTime(), end.toLocalTime(), others.people());
+        var issued = store.issue(credential, new PendingAction.Create(roomId, start, end, others.min(), others.max()));
+        return others.proposal(issued.token(), seoul(issued.expiresAt()), summary, notes);
     }
 
     /**
      * 지금 바로 쓰기 확인안 (FR-RSV-103). 시작은 [확인]을 누른 시각(core가 정함), 끝은 30분 칸, 지금 + 최대 2시간을 칸으로 올린
      * 시각까지. 여기서 먼저 거르는 건 [확인] 뒤 실패를 줄이려는 것이고, 방이 지금 비었는지는 core가 실행할 때 본다(409면 안내).
      */
-    public Proposal startNow(UserCredential credential, int roomId, OffsetDateTime endAt, int headcount) {
-        if (headcount < 1) {
+    public Proposal startNow(UserCredential credential, int roomId, OffsetDateTime endAt, Integer headcount) {
+        if (headcount != null && headcount < 1) {
             throw new CoreApiException("INVALID_REQUEST", "인원은 1명 이상이어야 해요.");
         }
         OffsetDateTime now = clock.instant().atZone(SeoulTime.ZONE).toOffsetDateTime();
@@ -178,13 +191,51 @@ public class ProposeChange {
         }
         List<String> notes = new ArrayList<>();
         notes.add("확인을 누른 시각부터 시작돼요. 10분 안에 키패드로 입실하지 않으면 노쇼가 돼요.");
-        int others = headcount - 1;
-        if (others > 0) {
-            notes.add("함께 쓰는 " + others + "명의 학번은 확인 화면에서 입력해요.");
+        Others others = headcount != null ? Others.exactly(headcount)
+                : roomsNow.status(credential).rooms().stream()
+                        .filter(r -> r.roomId() == roomId).findFirst()
+                        .map(r -> Others.range(r.minPeople(), r.maxPeople()))
+                        .orElseThrow(ProposeChange::roomNotFound);
+        others.note().ifPresent(notes::add);
+        String summary = "%d번 방을 지금부터 %s까지 %s으로 바로 쓸까요?".formatted(roomId, end.toLocalTime(), others.people());
+        var issued = store.issue(credential, new PendingAction.StartNow(roomId, end, others.min(), others.max()));
+        return others.proposal(issued.token(), seoul(issued.expiresAt()), summary, notes);
+    }
+
+    private static CoreApiException roomNotFound() {
+        return new CoreApiException("ROOM_NOT_FOUND", "없는 방 번호예요. 빈방 찾기에서 다시 골라 주세요.", 404);
+    }
+
+    /**
+     * 확인 카드에서 받을 참여자 수(대표자 빼고). 인원을 말했으면 min = max = 인원 − 1,
+     * 말하지 않았으면 방 인원 범위 − 1 (예: 3~5명 방 → 2~4명)
+     */
+    record Others(int min, int max, boolean fixed) {
+
+        static Others exactly(int headcount) {
+            return new Others(headcount - 1, headcount - 1, true);
         }
-        String summary = "%d번 방을 지금부터 %s까지 %d명으로 바로 쓸까요?".formatted(roomId, end.toLocalTime(), headcount);
-        var issued = store.issue(credential, new PendingAction.StartNow(roomId, end, headcount));
-        return new Proposal(issued.token(), seoul(issued.expiresAt()), summary, notes, others);
+
+        static Others range(int minPeople, int maxPeople) {
+            return new Others(Math.max(0, minPeople - 1), Math.max(0, maxPeople - 1), false);
+        }
+
+        /** 확인안 문장의 인원 부분: "3명" 또는 "나 포함 3~5명" */
+        String people() {
+            return fixed ? (min + 1) + "명" : "나 포함 %d~%d명".formatted(min + 1, max + 1);
+        }
+
+        Optional<String> note() {
+            if (fixed) {
+                return min > 0 ? Optional.of("함께 쓰는 " + min + "명의 학번은 확인 화면에서 입력해요.") : Optional.empty();
+            }
+            return Optional.of("인원을 정하지 않아서 함께 쓰는 사람을 확인 화면에서 %d~%d명 넣어요. %d명을 넣으면 확인을 누를 수 있어요."
+                    .formatted(min, max, min));
+        }
+
+        Proposal proposal(String token, OffsetDateTime expiresAt, String summary, List<String> notes) {
+            return new Proposal(token, expiresAt, summary, notes, min, min, max);
+        }
     }
 
     /** 14:17 → 14:30 (core ReservationTime.ceilToSlot과 같은 규칙) */

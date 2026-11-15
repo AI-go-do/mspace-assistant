@@ -111,6 +111,37 @@ class ChatJobsTest {
     }
 
     @Test
+    @DisplayName("진행 중인 접수는 지금 단계(질문 읽기 → 도구)를 접수한 학생에게만 보여 주고, 끝나면 단계는 비고 스레드 묶음도 풀린다")
+    void stageWhilePending() {
+        // given
+        ManualExecutor executor = new ManualExecutor();
+        ChatJobs jobs = new ChatJobs(props, clock, executor);
+        java.util.concurrent.atomic.AtomicReference<String> id = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<ChatStage.Now> seenMine = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<Boolean> seenByOther = new java.util.concurrent.atomic.AtomicReference<>();
+        var accepted = (ChatJobs.Submitted.Accepted) jobs.submit(OWNER, () -> {
+            ChatStage.tool("find_available_rooms");
+            seenMine.set(jobs.stage(id.get(), OWNER).orElse(null));
+            seenByOther.set(jobs.stage(id.get(), OTHER).isPresent());
+            return RESULT;
+        });
+        id.set(accepted.jobId());
+
+        // when: 시작 전
+        ChatStage.Now before = jobs.stage(accepted.jobId(), OWNER).orElseThrow();
+        executor.runAll();
+
+        // then
+        assertThat(before).isEqualTo(ChatStage.READING);
+        assertThat(seenMine.get()).isEqualTo(new ChatStage.Now("TOOL", "빈방을 찾고 있어요"));
+        assertThat(seenByOther.get()).isFalse();
+        assertThat(jobs.stage(accepted.jobId(), OWNER)).isEmpty();
+        // 같은 스레드가 다음 작업 밖에서 단계를 알려도 끝난 작업의 칸이 바뀌지 않는다
+        ChatStage.report(ChatStage.WRITING);
+        assertThat(jobs.find(accepted.jobId(), OWNER).orElseThrow().status()).isEqualTo(ChatJobs.Status.DONE);
+    }
+
+    @Test
     @DisplayName("남의 jobId는 결과(확인 토큰 포함)를 볼 수 없고, 없는 jobId와 똑같이 비어 있다")
     void otherUserCannotRead() {
         // given

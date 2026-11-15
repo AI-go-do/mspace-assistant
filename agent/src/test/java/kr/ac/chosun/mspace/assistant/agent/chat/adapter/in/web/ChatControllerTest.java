@@ -127,7 +127,7 @@ class ChatControllerTest {
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("PENDING"))
-                .andExpect(jsonPath("$.pollAfterMs").value(1000))
+                .andExpect(jsonPath("$.pollAfterMs").value(500))
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andReturn();
         String jobId = JsonMapper.builder().build().readTree(accepted.getResponse().getContentAsString())
@@ -137,7 +137,9 @@ class ChatControllerTest {
         assertThat(accepted.getResponse().getHeader("Location")).isEqualTo("/api/agent/chat/" + jobId);
         mvc.perform(get("/api/agent/chat/" + jobId).header("Authorization", "Bearer owner"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("PENDING"));
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.stage").value("READING"))
+                .andExpect(jsonPath("$.stageText").value("질문을 읽고 있어요"));
         executor.runAll();
         mvc.perform(get("/api/agent/chat/" + jobId).header("Authorization", "Bearer owner"))
                 .andExpect(status().isOk())
