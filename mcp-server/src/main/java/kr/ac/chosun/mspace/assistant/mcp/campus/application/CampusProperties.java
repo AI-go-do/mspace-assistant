@@ -11,7 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * 학교 생활 도구 설정 (application.yml의 mspace.campus). 11차 회의(11/13) 재웅 제안: 아침 브리핑에 날씨·교내 셔틀.
  *
- * @param weather 날씨 예보 (Open-Meteo, 키 없음)
+ * @param weather 날씨 예보 (기상청 단기예보 또는 Open-Meteo)
  * @param shuttle 교내 셔틀 시간표 (정해진 시각. 실시간 위치 아님)
  * @param cityBus IT융합대학 앞 시내버스 도착 정보 (광주 버스정보 공공 API, 키 필요)
  */
@@ -19,14 +19,17 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record CampusProperties(Weather weather, Shuttle shuttle, CityBus cityBus) {
 
     public CampusProperties {
-        weather = weather == null ? new Weather(true, null, 0, 0, null, null, 0, null) : weather;
+        weather = weather == null ? new Weather(true, null, null, null, null, 0, 0, null, null, 0, null) : weather;
         shuttle = shuttle == null ? new Shuttle(null, null, List.of()) : shuttle;
         cityBus = cityBus == null ? new CityBus(null, null, null, null, null, null, null, null, null) : cityBus;
     }
 
     /**
      * @param enabled         false면 도구가 "지금은 날씨를 볼 수 없어요"로 답한다
-     * @param baseUrl         예보 서버 주소. 테스트에서 가짜 서버로 바꾼다
+     * @param provider        kma(기상청 단기예보) · open-meteo · auto(키가 있으면 kma). 학교 서버는 open-meteo가 막혀 kma를 쓴다(11/15)
+     * @param serviceKey      공공데이터포털 일반 인증키(Decoding). 버스 키와 같은 값, 단 "기상청_단기예보 조회서비스" 활용신청이 따로 필요
+     * @param kmaBaseUrl      기상청 단기예보 주소. 테스트에서 가짜 서버로 바꾼다
+     * @param baseUrl         Open-Meteo 주소. 테스트에서 가짜 서버로 바꾼다
      * @param latitude        위도 (조선대, 확인 필요)
      * @param longitude       경도
      * @param place           답에 쓰는 지역 이름
@@ -34,10 +37,18 @@ public record CampusProperties(Weather weather, Shuttle shuttle, CityBus cityBus
      * @param umbrellaPercent 비 올 확률이 이 값 이상이면 우산 챙기라고 한다
      * @param cache           같은 예보를 다시 쓰는 시간 (예보 서버 호출을 줄인다). 테스트는 0
      */
-    public record Weather(boolean enabled, String baseUrl, double latitude, double longitude, String place,
-                          Duration timeout, int umbrellaPercent, Duration cache) {
+    public record Weather(boolean enabled, String provider, String serviceKey, String kmaBaseUrl, String baseUrl,
+                          double latitude, double longitude, String place, Duration timeout, int umbrellaPercent,
+                          Duration cache) {
+
+        public static final String KMA = "kma";
+        public static final String OPEN_METEO = "open-meteo";
 
         public Weather {
+            provider = provider == null || provider.isBlank() ? "auto" : provider.strip().toLowerCase();
+            serviceKey = serviceKey == null ? "" : serviceKey.strip();
+            kmaBaseUrl = kmaBaseUrl == null || kmaBaseUrl.isBlank()
+                    ? "https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0" : kmaBaseUrl.strip();
             baseUrl = baseUrl == null || baseUrl.isBlank() ? "https://api.open-meteo.com" : baseUrl.strip();
             latitude = latitude == 0 ? 35.1408 : latitude;
             longitude = longitude == 0 ? 126.9300 : longitude;
@@ -45,6 +56,20 @@ public record CampusProperties(Weather weather, Shuttle shuttle, CityBus cityBus
             timeout = timeout == null ? Duration.ofSeconds(3) : timeout;
             umbrellaPercent = umbrellaPercent <= 0 ? 50 : umbrellaPercent;
             cache = cache == null ? Duration.ofMinutes(10) : cache;
+        }
+
+        /** 실제로 쓸 예보 서버. auto면 키가 있을 때 기상청, 없으면 Open-Meteo */
+        public String resolvedProvider() {
+            return resolve(provider, serviceKey);
+        }
+
+        /** 설정 문자열만으로 고른다 (빈을 고르는 조건에서도 같은 규칙을 쓴다) */
+        public static String resolve(String provider, String serviceKey) {
+            String p = provider == null || provider.isBlank() ? "auto" : provider.strip().toLowerCase();
+            if (p.equals(KMA) || p.equals(OPEN_METEO)) {
+                return p;
+            }
+            return serviceKey == null || serviceKey.isBlank() ? OPEN_METEO : KMA;
         }
     }
 

@@ -63,8 +63,15 @@ mspace:
   # 학교 생활 도구 (11차 회의 11/13, 재웅 제안: 아침 브리핑). 예약 코어는 부르지 않는다
   campus:
     weather:
-      # Open-Meteo: 키 없음. 학교 좌표만 보낸다(학생 정보 없음). 끄면 campus_weather가 "볼 수 없어요"로 답한다
+      # 학교 좌표만 보낸다(학생 정보 없음). 끄면 campus_weather가 "볼 수 없어요"로 답한다
       enabled: ${CAMPUS_WEATHER_ENABLED:true}
+      # kma(기상청 단기예보) · open-meteo · auto(키가 있으면 kma). 학교 서버는 open-meteo가 막혀 있다(11/15, 5초 시간 초과)
+      provider: ${CAMPUS_WEATHER_PROVIDER:auto}
+      # 공공데이터포털 일반 인증키(Decoding). 따로 안 넣으면 버스 키를 쓴다. 키는 계정 단위라 같지만
+      # "기상청_단기예보 조회서비스"(https://www.data.go.kr/data/15084084/openapi.do) 활용신청을 키 주인 계정에서 따로 해야 한다
+      service-key: ${CAMPUS_WEATHER_KEY:${GWANGJU_BUS_KEY:}}
+      kma-base-url: https://apis.data.go.kr/1360000/VilageFcstInfoService_2.0
+      # Open-Meteo: 키 없음. 로컬·테스트용
       base-url: ${CAMPUS_WEATHER_URL:https://api.open-meteo.com}
       latitude: 35.1408       # 조선대 (확인 필요)
       longitude: 126.9300
