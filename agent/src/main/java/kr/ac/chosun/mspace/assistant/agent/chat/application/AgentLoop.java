@@ -213,6 +213,7 @@ public class AgentLoop {
                 if ((progress.calls > 0 || progress.nudged) && pastDeadline(deadline, progress.calls)) {
                     return progress.result(TIME_LIMIT_REPLY, true);
                 }
+                ChatStage.report(progress.calls == 0 ? ChatStage.READING : ChatStage.WRITING); // 폴링 응답에 실을 단계
                 LlmReply reply;
                 try {
                     reply = llm.chat(system, conversation, session.tools());
@@ -278,6 +279,7 @@ public class AgentLoop {
             }
             progress.calls++;
             progress.toolNames.add(call.name());
+            ChatStage.tool(call.name());
             long started = System.nanoTime();
             ToolGateway.Outcome outcome = session.call(call.name(), call.arguments());
             if (log.isInfoEnabled()) {

@@ -21,6 +21,6 @@ public record ChatJobProperties(int workers, int queueCapacity, Duration resultT
         queueCapacity = queueCapacity <= 0 ? 20 : queueCapacity;
         resultTtl = resultTtl == null ? Duration.ofMinutes(5) : resultTtl;
         pendingTtl = pendingTtl == null ? Duration.ofMinutes(5) : pendingTtl;
-        pollAfter = pollAfter == null ? Duration.ofSeconds(1) : pollAfter;
+        pollAfter = pollAfter == null ? Duration.ofMillis(500) : pollAfter;
     }
 }
