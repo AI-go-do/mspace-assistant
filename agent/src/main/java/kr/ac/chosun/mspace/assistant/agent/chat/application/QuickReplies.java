@@ -9,6 +9,8 @@ import tools.jackson.databind.json.JsonMapper;
  * 학생이 타이핑 없이 한 번 눌러 이어 가게 하는 시연용 장치. 버튼 글은 그대로 채팅으로 보낸다.
  * 확인 카드가 있으면 카드 버튼이 다음 행동이라 비워 둔다.
  */
+/* java:S5854(CANON_EQ): 비교 대상은 모델 답(NFC)이라 쓰지 않는다. ReplyPolish와 같은 이유 */
+@SuppressWarnings("java:S5854")
 final class QuickReplies {
 
     /** 도구 한 번의 결과. 인자는 안 본다 */

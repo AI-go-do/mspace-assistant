@@ -37,7 +37,7 @@ final class TimetableGeometry {
             }
             // 그림 가장자리에 걸친 글자는 모델이 -3, 1004처럼 조금 넘겨 적기도 해서 20까지는 잘라 쓴다
             boolean inRange = Arrays.stream(v).allMatch(x -> x >= -20 && x <= 1020);
-            double[] c = Arrays.stream(v).map(x -> Math.max(0, Math.min(1000, x))).toArray();
+            double[] c = Arrays.stream(v).map(x -> Math.clamp(x, 0, 1000)).toArray();
             Box b = new Box(c[0], c[1], c[2], c[3]);
             return inRange && b.ymax > b.ymin && b.xmax > b.xmin ? Optional.of(b) : Optional.empty();
         }
@@ -126,8 +126,22 @@ final class TimetableGeometry {
         }
         double a = rough.get()[0];
         double p = rough.get()[1];
-        List<double[]> lines = horizontalLines();          // {y, 세기}
-        // 가로줄 위상: f = (y - a) / p 의 소수 부분이 모이는 곳. 0.02 간격 원형 히스토그램, ±0.08 안의 세기 합
+        List<double[]> lines = horizontalLines();          // 각 줄: y 위치와 세기
+        double bestPhase = linePhase(lines, a, p);
+        if (Double.isNaN(bestPhase)) {
+            return Optional.of(new Calibration(a, p, false));
+        }
+        List<double[]> grid = gridPoints(lines, a, p, bestPhase);
+        Optional<double[]> fine = theilSen(grid);
+        // 줄 간격이 글자 간격과 15% 넘게 다르면(다른 줄을 잡음) 글자 쪽을 믿는다
+        if (fine.isPresent() && grid.size() >= 3 && Math.abs(fine.get()[1] - p) <= 0.15 * p) {
+            return Optional.of(new Calibration(fine.get()[0], fine.get()[1], true));
+        }
+        return Optional.of(new Calibration(a, p, false));
+    }
+
+    /** 가로줄 위상: f = (y - a) / p 의 소수 부분이 모이는 곳. 0.02 간격 원형 히스토그램, ±0.08 안의 세기 합. 없으면 NaN */
+    private static double linePhase(List<double[]> lines, double a, double p) {
         double bestPhase = Double.NaN;
         double bestScore = 0;
         for (int k = 0; k < 50; k++) {
@@ -143,10 +157,11 @@ final class TimetableGeometry {
                 bestPhase = phi;
             }
         }
-        if (Double.isNaN(bestPhase)) {
-            return Optional.of(new Calibration(a, p, false));
-        }
-        // 글자 가운데는 정각 줄과 같은 높이 ~ 0.65시간 아래. 줄 위상 c(0~1)를 그 범위로 옮긴다(-0.65 ~ 0.35)
+        return bestPhase;
+    }
+
+    /** 위상에 맞는 가로줄 → {시, y}. 글자 가운데는 정각 줄과 같은 높이 ~ 0.65시간 아래라 위상을 -0.65 ~ 0.35로 옮겨 시를 정한다 */
+    private static List<double[]> gridPoints(List<double[]> lines, double a, double p, double bestPhase) {
         double shift = bestPhase > 0.35 ? bestPhase - 1 : bestPhase;
         List<double[]> grid = new ArrayList<>();
         for (double[] l : lines) {
@@ -158,12 +173,7 @@ final class TimetableGeometry {
                 }
             }
         }
-        Optional<double[]> fine = theilSen(grid);
-        // 줄 간격이 글자 간격과 15% 넘게 다르면(다른 줄을 잡음) 글자 쪽을 믿는다
-        if (fine.isPresent() && grid.size() >= 3 && Math.abs(fine.get()[1] - p) <= 0.15 * p) {
-            return Optional.of(new Calibration(fine.get()[0], fine.get()[1], true));
-        }
-        return Optional.of(new Calibration(a, p, false));
+        return grid;
     }
 
     /** 눈금 글자 → {시, 글자 가운데 y}. 위에서 아래로 읽어 시가 줄면(12시간 표기) 12를 더한다 */
@@ -306,7 +316,7 @@ final class TimetableGeometry {
             return Optional.empty();
         }
         // 옅은 칸은 바탕·회색 선과 색 거리가 가까워, 허용 거리를 칸과 바탕 거리의 절반으로 줄인다(12~30)
-        double tolerance = Math.max(12, Math.min(COLOR_TOLERANCE, distance(found, background) / 2));
+        double tolerance = Math.clamp(distance(found, background) / 2, 12, COLOR_TOLERANCE);
         int[] color = {found[0], found[1], found[2], (int) Math.round(tolerance)};
         // 모델 상자가 30분 가까이 어긋나도 찾게 위아래로 0.45시간 더 본다. 그보다 멀면 다른 칸일 수 있어 보지 않는다
         int margin = (int) Math.round(0.45 * cal.slope());
@@ -316,14 +326,15 @@ final class TimetableGeometry {
         int mid = (y0 + y1) / 2;
         List<Integer> tops = new ArrayList<>();
         List<Integer> bottoms = new ArrayList<>();
+        Columns inner = new Columns(x0 + w / 10, x1 - w / 10);
         for (int i = 1; i <= 5; i++) {
             int x = x0 + w * i / 6;
             int seed = seed(x, mid, y0, y1, color);
             if (seed < 0) {
                 continue;
             }
-            tops.add(extend(x, seed, -1, top, maxGap, color, x0 + w / 10, x1 - w / 10));
-            bottoms.add(extend(x, seed, +1, bottom, maxGap, color, x0 + w / 10, x1 - w / 10));
+            tops.add(extend(x, seed, -1, top, maxGap, color, inner));
+            bottoms.add(extend(x, seed, +1, bottom, maxGap, color, inner));
         }
         if (tops.size() < 3) {
             return Optional.empty();
@@ -362,7 +373,10 @@ final class TimetableGeometry {
     }
 
     private static double distance(int[] c, int[] d) {
-        return Math.sqrt(Math.pow(c[0] - d[0], 2) + Math.pow(c[1] - d[1], 2) + Math.pow(c[2] - d[2], 2));
+        double r = (double) c[0] - d[0];
+        double g = (double) c[1] - d[1];
+        double b = (double) c[2] - d[2];
+        return Math.sqrt(r * r + g * g + b * b);
     }
 
     /** 상자 가운데에서 가장 가까운 칸 색 픽셀(글자 위에서 시작하지 않게) */
@@ -382,7 +396,9 @@ final class TimetableGeometry {
      * 다시 꽉 찬 줄이 나오면 글자가 아니라 칸 사이 경계선이라 거기서 멈춘다. 글자 줄은 10픽셀 안팎이라 이 조건에 안 걸린다.
      * 같은 색 수업 두 개가 위아래로 붙어도 하나로 합치지 않게.
      */
-    private int extend(int x, int from, int dir, int limit, int maxGap, int[] color, int xa, int xb) {
+    private int extend(int x, int from, int dir, int limit, int maxGap, int[] color, Columns inner) {
+        int xa = inner.from();
+        int xb = inner.to();
         int last = from;
         for (int y = from + dir; dir < 0 ? y >= limit : y <= limit; y += dir) {
             if (same(x, y, color)) {
@@ -392,6 +408,10 @@ final class TimetableGeometry {
             }
         }
         return last;
+    }
+
+    /** 칸 안쪽 가로 범위(양옆 10%를 뺀 열) */
+    private record Columns(int from, int to) {
     }
 
     private boolean separator(int y, int dir, int xa, int xb, int[] color) {

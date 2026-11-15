@@ -50,8 +50,8 @@ class CampusToolsTest extends McpToolTestSupport {
                 .toList();
 
         // then
-        assertThat(tools).hasSize(4);
-        assertThat(tools).allSatisfy(t -> assertThat(t.annotations().readOnlyHint()).isTrue());
+        assertThat(tools).hasSize(4)
+                .allSatisfy(t -> assertThat(t.annotations().readOnlyHint()).isTrue());
     }
 
     @Test

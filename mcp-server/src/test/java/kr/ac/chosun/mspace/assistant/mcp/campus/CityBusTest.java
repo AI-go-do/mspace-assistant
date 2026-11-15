@@ -64,7 +64,7 @@ class CityBusTest {
         // then
         assertThat(a.code()).isNull();
         assertThat(a.note()).contains("오고 있는 버스가 없어요");
-        assertThat(a.measuredAt().toString()).isEqualTo("2026-11-13T14:30+09:00");
+        assertThat(a.measuredAt()).hasToString("2026-11-13T14:30+09:00");
     }
 
     @Test

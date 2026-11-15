@@ -10,31 +10,16 @@ public final class WeatherCode {
         if (code == null) {
             return null;
         }
-        int c = code;
-        if (c == 0) {
-            return "맑음";
-        }
-        if (c == 1 || c == 2) {
-            return "구름 조금";
-        }
-        if (c == 3) {
-            return "흐림";
-        }
-        if (c == 45 || c == 48) {
-            return "안개";
-        }
-        if (c >= 51 && c <= 57) {
-            return "이슬비";
-        }
-        if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) {
-            return "비";
-        }
-        if ((c >= 71 && c <= 77) || c == 85 || c == 86) {
-            return "눈";
-        }
-        if (c >= 95 && c <= 99) {
-            return "뇌우";
-        }
-        return "알 수 없음";
+        return switch (code) {
+            case 0 -> "맑음";
+            case 1, 2 -> "구름 조금";
+            case 3 -> "흐림";
+            case 45, 48 -> "안개";
+            case 51, 52, 53, 54, 55, 56, 57 -> "이슬비";
+            case 61, 62, 63, 64, 65, 66, 67, 80, 81, 82 -> "비";
+            case 71, 72, 73, 74, 75, 76, 77, 85, 86 -> "눈";
+            case 95, 96, 97, 98, 99 -> "뇌우";
+            default -> "알 수 없음";
+        };
     }
 }

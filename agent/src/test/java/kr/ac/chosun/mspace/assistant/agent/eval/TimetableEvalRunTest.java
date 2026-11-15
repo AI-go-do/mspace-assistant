@@ -50,7 +50,7 @@ class TimetableEvalRunTest {
     @EnabledIfEnvironmentVariable(named = "EVAL_TIMETABLE", matches = ".+")
     @EnabledIfSystemProperty(named = "eval", matches = "true")
     @DisplayName("시간표 사진 읽기 진짜 모델 평가 (EVAL_TIMETABLE이 있을 때만)")
-    void run() throws IOException, URISyntaxException, InterruptedException {
+    void run() throws IOException, URISyntaxException {
         JsonMapper json = JsonMapper.builder().build();
         String model = env("EVAL_TIMETABLE_MODEL", "gemini-3.5-flash-lite");
         GeminiImageReader reader = new GeminiImageReader(new GeminiProperties(null, model, System.getenv("GEMINI_API_KEY"), Duration.ofSeconds(60)));
@@ -97,9 +97,9 @@ class TimetableEvalRunTest {
             }
             for (int run = 1; run <= runs; run++) {
                 String t1 = call(reader, v1, mime, bytes);
-                Thread.sleep(5000);  // 분당 한도(15회) 여유
+                pause();  // 분당 한도(15회) 여유
                 String t2 = call(reader, service.instruction(), mime, bytes);
-                Thread.sleep(5000);
+                pause();
                 // 한도·장애로 답이 없으면 0점으로 섞지 않고 실패로 따로 센다(모델이 못 읽은 것과 구분)
                 add(rows, failures, detail, label, run, "v1 · 모델 시각 (기준)", t1 == null ? null : service.modelTimes(t1), answers, t1, outside);
                 add(rows, failures, detail, label, run, "v2 · 모델 시각 (지시문만)", t2 == null ? null : service.modelTimes(t2), answers, t2, outside);
@@ -194,5 +194,10 @@ class TimetableEvalRunTest {
     private static String env(String name, String fallback) {
         String v = System.getenv(name);
         return v == null || v.isBlank() ? fallback : v;
+    }
+
+    /** 분당 한도 여유를 두고 5초 쉰다 (평가 실행에서만, -Deval=true) */
+    private static void pause() {
+        java.util.concurrent.locks.LockSupport.parkNanos(java.time.Duration.ofSeconds(5).toNanos());
     }
 }

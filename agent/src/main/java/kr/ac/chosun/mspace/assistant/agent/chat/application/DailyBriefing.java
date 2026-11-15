@@ -429,36 +429,46 @@ public class DailyBriefing {
 
     /** 날씨·셔틀 결과에서 브리핑에 쓰는 값만. 실패·없음은 null */
     private static Campus campus(JsonNode weatherNode, JsonNode shuttleNode) {
-        Weather weather = null;
-        if (weatherNode != null && weatherNode.path("summary").isString()) {
-            weather = new Weather(weatherNode.path("place").asString(""), weatherNode.path("summary").asString(),
-                    number(weatherNode.path("minTemperature")), number(weatherNode.path("maxTemperature")),
-                    weatherNode.path("rainChance").isNumber() ? weatherNode.path("rainChance").asInt() : null,
-                    weatherNode.path("umbrella").asBoolean(false));
+        return new Campus(weather(weatherNode), shuttle(shuttleNode));
+    }
+
+    private static Weather weather(JsonNode weatherNode) {
+        if (weatherNode == null || !weatherNode.path("summary").isString()) {
+            return null;
         }
-        Shuttle shuttle = null;
-        if (shuttleNode != null && shuttleNode.path("code").asString(null) == null) { // NO_TIMETABLE이면 뺀다
-            Shuttle ongoing = null; // 지금 운행 중인 구간이 곧 시작할 구간보다 먼저 (18:30 사회과학관 야간 vs 본관 저녁 쉼)
-            Shuttle starting = null;
-            Shuttle earliest = null;
-            for (JsonNode route : shuttleNode.path("routes")) {
-                String name = route.path("name").asString(null);
-                String now = route.path("running").asString(null);
-                if (now != null && ongoing == null) {
-                    ongoing = new Shuttle(name, null, now, true);
-                }
-                String soon = route.path("upcoming").asString(null);
-                if (soon != null && starting == null) {
-                    starting = new Shuttle(name, null, soon, false); // 07:00 브리핑에 "07:40~17:00 수시 운행"
-                }
-                String next = route.path("next").path(0).asString(null);
-                if (next != null && (earliest == null || next.compareTo(earliest.next()) < 0)) {
-                    earliest = new Shuttle(name, next, null, false);
-                }
+        return new Weather(weatherNode.path("place").asString(""), weatherNode.path("summary").asString(),
+                number(weatherNode.path("minTemperature")), number(weatherNode.path("maxTemperature")),
+                weatherNode.path("rainChance").isNumber() ? weatherNode.path("rainChance").asInt() : null,
+                weatherNode.path("umbrella").asBoolean(false));
+    }
+
+    /** 지금 운행 중인 구간 → 곧 시작할 구간 → 가장 이른 다음 차 순 (18:30 사회과학관 야간 vs 본관 저녁 쉼) */
+    private static Shuttle shuttle(JsonNode shuttleNode) {
+        if (shuttleNode == null || shuttleNode.path("code").asString(null) != null) { // NO_TIMETABLE이면 뺀다
+            return null;
+        }
+        Shuttle ongoing = null;
+        Shuttle starting = null;
+        Shuttle earliest = null;
+        for (JsonNode route : shuttleNode.path("routes")) {
+            String name = route.path("name").asString(null);
+            String now = route.path("running").asString(null);
+            if (now != null && ongoing == null) {
+                ongoing = new Shuttle(name, null, now, true);
             }
-            shuttle = ongoing != null ? ongoing : starting != null ? starting : earliest;
+            String soon = route.path("upcoming").asString(null);
+            if (soon != null && starting == null) {
+                starting = new Shuttle(name, null, soon, false); // 07:00 브리핑에 "07:40~17:00 수시 운행"
+            }
+            String next = route.path("next").path(0).asString(null);
+            if (next != null && (earliest == null || next.compareTo(earliest.next()) < 0)) {
+                earliest = new Shuttle(name, next, null, false);
+            }
         }
-        return new Campus(weather, shuttle);
+        if (ongoing != null) {
+            return ongoing;
+        }
+        return starting != null ? starting : earliest;
     }
 
     private static Double number(JsonNode node) {

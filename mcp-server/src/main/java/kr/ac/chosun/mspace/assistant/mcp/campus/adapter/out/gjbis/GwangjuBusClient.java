@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.BusArrivalPort;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.BusArrivals;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.CampusProperties;
@@ -35,7 +36,7 @@ class GwangjuBusClient implements BusArrivalPort {
     private final CampusProperties.CityBus props;
     private final Clock clock;
     private volatile String busstopId;
-    private volatile Cached cached;
+    private final AtomicReference<Cached> cached = new AtomicReference<>();
 
     GwangjuBusClient(CampusProperties props, JsonMapper json, Clock clock) {
         this.props = props.cityBus();
@@ -60,13 +61,13 @@ class GwangjuBusClient implements BusArrivalPort {
         if (!props.connected()) {
             return Optional.empty();
         }
-        Cached c = cached;
+        Cached c = cached.get();
         if (fresh(c, clock.instant())) {
             return c.result();
         }
         // 캐시가 끝난 순간 학생 여럿이 물어도 API는 한 번만 부른다: 한 요청만 갱신하고 나머지는 기다렸다 새 값을 쓴다
         synchronized (this) {
-            c = cached;
+            c = cached.get();
             Instant now = clock.instant();
             if (fresh(c, now)) {
                 return c.result();
@@ -81,7 +82,7 @@ class GwangjuBusClient implements BusArrivalPort {
 
     private Optional<List<BusArrivals.Bus>> refresh(Instant now) {
         Optional<List<BusArrivals.Bus>> result = call();
-        cached = new Cached(now, result.orElse(null));
+        cached.set(new Cached(now, result.orElse(null)));
         return result;
     }
 
