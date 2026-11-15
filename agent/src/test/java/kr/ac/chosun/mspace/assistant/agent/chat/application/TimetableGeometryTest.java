@@ -247,4 +247,26 @@ class TimetableGeometryTest {
             return in.readAllBytes();
         }
     }
+
+    @Test
+    @DisplayName("정각선과 30분선이 같은 세기면 위상을 정하지 않는다(30분 밀림 막기), 정각선이 더 진하면 정각 위상")
+    void ambiguousHalfHourPhase() {
+        // given: 시작 y=100, 한 시간 80픽셀. 정각선 y=100,180,… 30분선 y=140,220,…
+        java.util.List<double[]> same = new java.util.ArrayList<>();
+        java.util.List<double[]> darkerHour = new java.util.ArrayList<>();
+        for (int h = 0; h < 8; h++) {
+            same.add(new double[] {100 + 80 * h, 10});
+            same.add(new double[] {140 + 80 * h, 10});
+            darkerHour.add(new double[] {100 + 80 * h, 20});
+            darkerHour.add(new double[] {140 + 80 * h, 10});
+        }
+
+        // when
+        double ambiguous = TimetableGeometry.linePhase(same, 100, 80);
+        double clear = TimetableGeometry.linePhase(darkerHour, 100, 80);
+
+        // then
+        assertThat(ambiguous).isNaN();
+        assertThat(clear).isEqualTo(0.0);
+    }
 }
