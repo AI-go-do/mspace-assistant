@@ -3,6 +3,9 @@ package kr.ac.chosun.mspace.assistant.mcp.confirm;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalToJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
@@ -321,5 +324,76 @@ class CreateReservationFlowTest extends McpToolTestSupport {
         assertThat(response.statusCode()).isEqualTo(503);
         assertThat(response.body()).contains("RESERVATION_UNKNOWN");
         core.verify(1, postRequestedFor(urlEqualTo("/api/reservations")));
+    }
+
+    /** 인원을 말하지 않았을 때 쓰는 방 인원 범위(1번 방 3~5명) */
+    static final String ROOM_DAY = """
+            {"date": "2026-11-03", "slotMinutes": 30, "rooms": [
+              {"roomId": 1, "roomName": "1번 방", "minPeople": 3, "maxPeople": 5, "slots": []}]}""";
+
+    static final Map<String, Object> NO_HEADCOUNT = Map.of("roomId", 1, "startAt", "2026-11-03T14:00:00+09:00",
+            "endAt", "2026-11-03T16:00:00+09:00");
+
+    @Test
+    @DisplayName("인원을 말하지 않으면(아무렇게나) 방 인원 범위로 확인안: 함께 쓸 사람 2~4명, 최소 2명")
+    void noHeadcountUsesRoomRange() {
+        // given
+        core.stubFor(get(urlPathEqualTo("/api/rooms/availability")).willReturn(okJson(ROOM_DAY)));
+
+        // when
+        CallToolResult result = call(ME, "create_reservation", NO_HEADCOUNT);
+
+        // then
+        assertThat(result.isError()).as(text(result)).isFalse();
+        assertThat(text(result)).contains("1번 방, 11월 3일(화) 14:00–16:00, 나 포함 3~5명으로 예약할까요?")
+                .contains("\"needsParticipants\":2", "\"minParticipants\":2", "\"maxParticipants\":4", "2~4명 넣어요");
+        core.verify(0, postRequestedFor(urlEqualTo("/api/reservations")));
+    }
+
+    @Test
+    @DisplayName("인원 미정 확인: 최소보다 적거나 최대보다 많으면 400(토큰 유지), 범위 안이면 그 학번으로 예약")
+    void noHeadcountAcceptsRange() throws Exception {
+        // given
+        core.stubFor(get(urlPathEqualTo("/api/rooms/availability")).willReturn(okJson(ROOM_DAY)));
+        core.stubFor(post("/api/reservations").willReturn(aResponse().withStatus(201)
+                .withHeader("Content-Type", "application/json").withBody(CREATED)));
+        CallToolResult result = call(ME, "create_reservation", NO_HEADCOUNT);
+        Matcher m = Pattern.compile("\"confirmToken\":\"(c_[A-Za-z0-9_-]+)\"").matcher(text(result));
+        assertThat(m.find()).isTrue();
+        String token = m.group(1);
+
+        // when
+        HttpResponse<String> tooFew = confirm(token, "1", "{\"participantStudentIds\":[\"20230002\"]}");
+        HttpResponse<String> tooMany = confirm(token, "1",
+                "{\"participantStudentIds\":[\"20230002\",\"20230003\",\"20230004\",\"20230005\",\"20230006\"]}");
+        HttpResponse<String> same = confirm(token, "1", "{\"participantStudentIds\":[\"20230002\",\"20230002\"]}");
+        HttpResponse<String> three = confirm(token, "1",
+                "{\"participantStudentIds\":[\"20230002\",\"20230003\",\"20230004\"]}");
+
+        // then
+        assertThat(tooFew.statusCode()).isEqualTo(400);
+        assertThat(tooFew.body()).contains("2~4명");
+        assertThat(tooMany.statusCode()).isEqualTo(400);
+        assertThat(same.statusCode()).isEqualTo(400);
+        assertThat(three.statusCode()).isEqualTo(200);
+        core.verify(1, postRequestedFor(urlEqualTo("/api/reservations"))
+                .withRequestBody(equalToJson("""
+                        {"roomId": 1, "startAt": "2026-11-03T14:00:00+09:00", "endAt": "2026-11-03T16:00:00+09:00",
+                         "participantStudentIds": ["20230002", "20230003", "20230004"]}""")));
+    }
+
+    @Test
+    @DisplayName("인원 미정인데 그날 방 목록에 없는 방 번호면 확인안을 만들지 않는다")
+    void noHeadcountUnknownRoom() {
+        // given
+        core.stubFor(get(urlPathEqualTo("/api/rooms/availability")).willReturn(okJson(ROOM_DAY)));
+
+        // when
+        CallToolResult result = call(ME, "create_reservation", Map.of("roomId", 9, "startAt", "2026-11-03T14:00:00+09:00",
+                "endAt", "2026-11-03T16:00:00+09:00"));
+
+        // then
+        assertThat(result.isError()).isTrue();
+        assertThat(text(result)).contains("없는 방 번호").doesNotContain("confirmToken");
     }
 }

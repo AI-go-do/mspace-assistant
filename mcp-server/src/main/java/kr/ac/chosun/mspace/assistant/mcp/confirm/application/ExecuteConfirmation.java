@@ -33,9 +33,9 @@ public class ExecuteConfirmation {
         List<String> participants = participantStudentIds == null ? List.of()
                 : participantStudentIds.stream().map(ExecuteConfirmation::stripOrEmpty).toList();
         switch (store.peek(token, credential)) {
-            case PendingAction.Create c -> checkParticipants(c.headcount(), participants);
+            case PendingAction.Create c -> checkParticipants(c.minOthers(), c.maxOthers(), participants);
             case PendingAction.StartNow s -> {
-                checkParticipants(s.headcount(), participants);
+                checkParticipants(s.minOthers(), s.maxOthers(), participants);
                 checkStillAhead(s.endAt());
             }
             default -> {
@@ -75,10 +75,14 @@ public class ExecuteConfirmation {
         }
     }
 
-    private static void checkParticipants(int headcount, List<String> participants) {
-        if (participants.size() != headcount - 1 || participants.stream().anyMatch(String::isEmpty)) {
-            throw new CoreApiException("INVALID_REQUEST",
-                    "함께 쓰는 " + (headcount - 1) + "명의 학번을 모두 입력해 주세요.");
+    /** 인원을 말했으면 정확히 그 수, 말하지 않았으면 방 인원 범위 안(min~max). 같은 학번 두 번도 막는다 */
+    private static void checkParticipants(int min, int max, List<String> participants) {
+        boolean blank = participants.stream().anyMatch(String::isEmpty);
+        boolean duplicated = participants.stream().distinct().count() != participants.size();
+        if (participants.size() < min || participants.size() > max || blank || duplicated) {
+            throw new CoreApiException("INVALID_REQUEST", min == max
+                    ? "함께 쓰는 " + min + "명의 학번을 모두 입력해 주세요."
+                    : "함께 쓰는 사람 학번을 %d~%d명 넣어 주세요(같은 학번은 한 번만).".formatted(min, max));
         }
     }
 
