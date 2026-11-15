@@ -881,6 +881,7 @@ class AgentLoopTest {
     @Test
     @DisplayName("인원 미정 예약 제안: 확인 카드에 받을 학번 범위(최소 2 ~ 최대 4)가 담기고, 예전 결과는 min=max=needs")
     void createProposalWithRange() {
+        // given
         String ranged = PROPOSAL.replace("\"needsParticipants\":2",
                 "\"needsParticipants\":2,\"minParticipants\":2,\"maxParticipants\":4");
         var llm = new ScriptedLlm()
@@ -888,10 +889,12 @@ class AgentLoopTest {
                 .then(say("확인을 눌러 주세요"));
         var tools = new FakeTools(Map.of("create_reservation", new ToolGateway.Outcome(ranged, false)));
 
+        // when
         ChatResult result = loop(llm, tools).run(ME, List.of(), "2번 방 아무렇게나 잡아 줘");
         ChatResult old = loop(new ScriptedLlm().then(tool("create_reservation", Map.of("roomId", 2))).then(say("네")),
                 new FakeTools(Map.of("create_reservation", new ToolGateway.Outcome(PROPOSAL, false)))).run(ME, List.of(), "2번 방");
 
+        // then
         assertThat(result.confirmations()).singleElement().satisfies(c -> {
             assertThat(c.needsParticipants()).isEqualTo(2);
             assertThat(c.minParticipants()).isEqualTo(2);

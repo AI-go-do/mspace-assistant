@@ -36,7 +36,7 @@ class StartNowReservationTool {
             McpSyncRequestContext context,
             @McpToolParam(description = "방 번호 (room_status의 roomId)") Integer roomId,
             @McpToolParam(description = "끝 시각, 서울 시간 ISO-8601 (예: 2026-11-03T16:30:00+09:00). 정각 또는 30분") String endAt,
-            @McpToolParam(description = "사용할 사람 수, 예약하는 학생 본인 포함. 학생이 수를 정하지 않으면(\"아무렇게나\", \"상관없어\") 넣지 않는다. 그러면 확인 화면에서 방 최소~최대 인원만큼 함께 쓸 사람을 넣는다", required = false) Integer headcount) {
+            @McpToolParam(description = "사용할 사람 수, 예약하는 학생 본인 포함. 학생이 수를 정하지 않으면(\"아무렇게나\", \"상관없어\") 넣지 않는다. 그러면 확인 화면에서 함께 쓸 사람을 방 최소−1 ~ 최대−1명(본인 제외) 넣는다", required = false) Integer headcount) {
         if (roomId == null) {
             throw new CoreApiException("INVALID_REQUEST", "방 번호와 끝 시각(예: 2026-11-03T16:30:00+09:00)을 모두 넣어야 해요.");
         }
