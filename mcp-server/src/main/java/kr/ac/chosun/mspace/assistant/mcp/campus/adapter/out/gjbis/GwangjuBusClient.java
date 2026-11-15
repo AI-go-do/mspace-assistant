@@ -23,7 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 광주 버스정보 공공 API (공공데이터포털 15157923, 무료). 학교 정류장 번호만 보내고 학생 정보는 보내지 않는다.
- * 필드 이름(BUSSTOP_LIST·LINE_NAME·REMAIN_MIN·REMAIN_STOP, STATION_LIST·ARS_ID·BUSSTOP_ID)은 광주 BIS의 기존 응답 모양을 따랐고,
+ * 필드 이름(ARRIVE_LIST·LINE_NAME·REMAIN_MIN·REMAIN_STOP, STATION_LIST·ARS_ID·BUSSTOP_ID)은 광주 BIS의 기존 응답 모양을 따랐고,
  * 키를 받은 뒤 실제 응답으로 확인해야 한다 (확인 필요). 모양이 다르면 지어내지 않고 실패로 돌려준다.
  */
 @Component
@@ -150,7 +150,7 @@ class GwangjuBusClient implements BusArrivalPort {
             }
             JsonNode rows = root.findValue("ROW_COUNT") != null ? root.findValue("ROW_COUNT") : root.findValue("ROWCOUNT");
             int rowCount = rows == null ? -1 : rows.asInt(-1);
-            List<JsonNode> items = list(body, "BUSSTOP_LIST");
+            List<JsonNode> items = list(body, "ARRIVE_LIST");
             // 모양을 모르는 응답(오류 XML 등)이나 "N건"이라면서 목록이 없는 응답은 "오는 버스 없음"으로 바꾸지 않는다
             if (items.isEmpty() && rowCount != 0) {
                 return Optional.empty();
@@ -171,12 +171,18 @@ class GwangjuBusClient implements BusArrivalPort {
         }
     }
 
-    /** 이름이 같은 배열을 어디에 있든 찾는다 (응답을 한 겹 더 감싸는 경우가 있어서). 하나뿐이면 객체도 받는다 */
+    /**
+     * 이름이 같은 목록을 어디에 있든 찾는다 (응답을 한 겹 더 감싸는 경우가 있어서). 하나뿐이면 객체도 받는다.
+     * 실제 응답(11/15 dev 확인)은 {@code "STATION_LIST":{"ITEM":[...]}}처럼 목록을 ITEM으로 한 번 더 싼다 → ITEM을 펼친다
+     */
     private List<JsonNode> list(String body, String name) {
         if (body == null) {
             return List.of();
         }
         JsonNode node = json.readTree(body).findValue(name);
+        if (node != null && node.isObject() && node.has("ITEM")) {
+            node = node.get("ITEM");
+        }
         if (node == null) {
             return List.of();
         }

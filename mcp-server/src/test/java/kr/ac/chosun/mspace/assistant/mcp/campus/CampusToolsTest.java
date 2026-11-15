@@ -156,9 +156,9 @@ class CampusToolsTest extends McpToolTestSupport {
     void cityBus() {
         // given
         core.stubFor(get(urlPathEqualTo("/arriveInfo")).willReturn(okJson("""
-                {"RESULT":{"RESULT_CODE":"SUCCESS"},"ROW_COUNT":2,"BUSSTOP_LIST":[
+                {"RESPONSE":{"RESULT":{"RESULT_CODE":"SUCCESS"},"ROW_COUNT":2,"ARRIVE_LIST":{"ITEM":[
                  {"LINE_NAME":"57","REMAIN_MIN":9,"REMAIN_STOP":4},
-                 {"LINE_NAME":"419","REMAIN_MIN":"3","REMAIN_STOP":"1"}]}""")));
+                 {"LINE_NAME":"419","REMAIN_MIN":"3","REMAIN_STOP":"1"}]}}}""")));
 
         // when
         CallToolResult result = call(USER, "city_bus_arrival", Map.of());
