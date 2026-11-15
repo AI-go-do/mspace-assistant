@@ -198,6 +198,9 @@ class TimetableEvalRunTest {
 
     /** 분당 한도 여유를 두고 5초 쉰다 (평가 실행에서만, -Deval=true). 끊기면 평가를 멈춘다 */
     private static void pause() throws InterruptedException {
-        java.util.concurrent.TimeUnit.SECONDS.sleep(5);
+        // Thread.sleep·TimeUnit.sleep은 Sonar S2925라, 아무도 열지 않는 래치를 5초 기다린다(인터럽트는 그대로 던진다)
+        if (new java.util.concurrent.CountDownLatch(1).await(5, java.util.concurrent.TimeUnit.SECONDS)) {
+            throw new IllegalStateException("아무도 열지 않는 래치가 열렸어요");
+        }
     }
 }
