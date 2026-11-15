@@ -28,7 +28,7 @@ class ConfirmationStoreTest {
     static final UserCredential ME = new UserCredential(Map.of("X-User-Id", "1"));
     static final UserCredential OTHER = new UserCredential(Map.of("X-User-Id", "2"));
     static final PendingAction ACTION = new PendingAction.Create(1,
-            OffsetDateTime.parse("2026-11-03T14:00:00+09:00"), OffsetDateTime.parse("2026-11-03T16:00:00+09:00"), 3);
+            OffsetDateTime.parse("2026-11-03T14:00:00+09:00"), OffsetDateTime.parse("2026-11-03T16:00:00+09:00"), 2, 2);
 
     /** 테스트에서 시간을 넘길 수 있는 시계 */
     static class MovableClock extends Clock {
