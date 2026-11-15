@@ -210,35 +210,41 @@ public class AgentLoop {
         try (ToolGateway.Session session = tools.open(headers)) {
             String system = systemPrompt(persona, myTeams);
             while (true) {
-                if ((progress.calls > 0 || progress.nudged) && pastDeadline(deadline, progress.calls)) {
-                    return progress.result(TIME_LIMIT_REPLY, true);
-                }
-                ChatStage.report(progress.calls == 0 ? ChatStage.READING : ChatStage.WRITING); // 폴링 응답에 실을 단계
-                LlmReply reply;
-                try {
-                    reply = llm.chat(system, conversation, session.tools());
-                } catch (LlmException e) {
-                    return cardsOnly(e, progress);
-                }
-                if (!reply.wantsTools()) {
-                    ChatResult done = finalAnswer(reply, progress, conversation);
-                    if (done == null) {
-                        continue;
-                    }
+                ChatResult done = step(session, system, conversation, progress, deadline);
+                if (done != null) {
                     return done;
-                }
-                if (progress.calls + reply.toolCalls().size() > props.maxToolCalls()) {
-                    log.warn("agent tool limit reached calls={} max={}", progress.calls, props.maxToolCalls());
-                    return progress.result(LIMIT_REPLY, true);
-                }
-                // 모델 답과 도구 결과도 다음 요청에 다시 실려 외부 AI로 간다. 학생 말과 같은 규칙으로 가린다.
-                // 지금 도구는 학번·전화번호·입실 번호를 돌려주지 않지만, 도구가 늘어도 이 한 곳에서 막는다
-                conversation.add(new LlmMessage.Assistant(PrivacyMask.mask(reply.text()), reply.toolCalls()));
-                if (!runCalls(session, reply.toolCalls(), conversation, progress, deadline)) {
-                    return progress.result(TIME_LIMIT_REPLY, true);
                 }
             }
         }
+    }
+
+    /** 모델 한 번 + (원하면) 도구 실행 한 바퀴. 끝났으면 결과, 한 바퀴 더 돌아야 하면 null */
+    private ChatResult step(ToolGateway.Session session, String system, List<LlmMessage> conversation,
+                            Progress progress, Instant deadline) {
+        if ((progress.calls > 0 || progress.nudged) && pastDeadline(deadline, progress.calls)) {
+            return progress.result(TIME_LIMIT_REPLY, true);
+        }
+        ChatStage.report(progress.calls == 0 ? ChatStage.READING : ChatStage.WRITING); // 폴링 응답에 실을 단계
+        LlmReply reply;
+        try {
+            reply = llm.chat(system, conversation, session.tools());
+        } catch (LlmException e) {
+            return cardsOnly(e, progress);
+        }
+        if (!reply.wantsTools()) {
+            return finalAnswer(reply, progress, conversation);
+        }
+        if (progress.calls + reply.toolCalls().size() > props.maxToolCalls()) {
+            log.warn("agent tool limit reached calls={} max={}", progress.calls, props.maxToolCalls());
+            return progress.result(LIMIT_REPLY, true);
+        }
+        // 모델 답과 도구 결과도 다음 요청에 다시 실려 외부 AI로 간다. 학생 말과 같은 규칙으로 가린다.
+        // 지금 도구는 학번·전화번호·입실 번호를 돌려주지 않지만, 도구가 늘어도 이 한 곳에서 막는다
+        conversation.add(new LlmMessage.Assistant(PrivacyMask.mask(reply.text()), reply.toolCalls()));
+        if (!runCalls(session, reply.toolCalls(), conversation, progress, deadline)) {
+            return progress.result(TIME_LIMIT_REPLY, true);
+        }
+        return null;
     }
 
     /** 모델 호출이 실패했을 때: 카드가 이미 만들어졌으면(확인 토큰 발급, 대표자 확인) 카드만 화면에 주고, 아니면 실패를 그대로 올린다 */
