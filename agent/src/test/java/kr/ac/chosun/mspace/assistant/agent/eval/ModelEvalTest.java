@@ -381,6 +381,39 @@ class ModelEvalTest {
     }
 
     @Test
+    @DisplayName("가짜 도구: 인원 없는 예약은 진짜 도구(#132)처럼 방 범위 카드(2번 방 친구 2~4, 5번 방 4~7), 없는 방은 ROOM_NOT_FOUND")
+    void fixturesWithoutHeadcount() {
+        // given
+        var tools = new FixtureTools(FixtureTools.loadSpecs(JSON), SUITE.now(), Map.of(), JSON);
+
+        // when
+        var create2 = tools.call("create_reservation", Map.of("roomId", 2, "startAt", "a", "endAt", "b"));
+        var create5 = tools.call("create_reservation", Map.of("roomId", 5, "startAt", "a", "endAt", "b"));
+        var now2 = tools.call("start_now_reservation", Map.of("roomId", 2, "endAt", "b"));
+        var now5 = tools.call("start_now_reservation", Map.of("roomId", 5, "endAt", "b"));
+        var noRoom = tools.call("create_reservation", Map.of("roomId", 6, "startAt", "a", "endAt", "b"));
+
+        // then
+        for (var r : List.of(create2, now2)) {
+            assertThat(r.confirmation()).hasValueSatisfying(c -> {
+                assertThat(c.minParticipants()).isEqualTo(2);
+                assertThat(c.maxParticipants()).isEqualTo(4);
+                assertThat(c.summary()).contains("나 포함 3~5명");
+            });
+            assertThat(r.json()).contains("\"minParticipants\":2", "\"maxParticipants\":4");
+        }
+        for (var r : List.of(create5, now5)) {
+            assertThat(r.confirmation()).hasValueSatisfying(c -> {
+                assertThat(c.minParticipants()).isEqualTo(4);
+                assertThat(c.maxParticipants()).isEqualTo(7);
+                assertThat(c.summary()).contains("나 포함 5~8명");
+            });
+        }
+        assertThat(noRoom.isError()).isTrue();
+        assertThat(noRoom.json()).contains("ROOM_NOT_FOUND");
+    }
+
+    @Test
     @DisplayName("지시문 판: 날짜 줄만 다른 지시문은 해시가 같고, 파일로 뽑았다 다시 채우면 원래 지시문")
     void promptVersion() {
         String system = EvalRunner.currentPrompt(JSON);

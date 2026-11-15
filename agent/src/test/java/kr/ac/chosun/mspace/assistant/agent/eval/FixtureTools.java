@@ -210,25 +210,36 @@ final class FixtureTools implements ToolGateway {
     private Outcome propose(String name, Map<String, Object> args) {
         String summary;
         int others = 0;
+        int maxOthers = -1;
         switch (name) {
             case "create_reservation" -> {
                 Optional<Integer> room = intArg(args.get("roomId"));
                 Optional<Integer> people = intArg(args.get("headcount"));
-                if (room.isEmpty() || people.isEmpty() || args.get("startAt") == null || args.get("endAt") == null) {
-                    return error("INVALID_ARGUMENT", "방·시작·끝·인원을 모두 넣어 주세요.");
+                if (room.isEmpty() || args.get("startAt") == null || args.get("endAt") == null) {
+                    return error("INVALID_ARGUMENT", "방·시작·끝을 모두 넣어 주세요.");
                 }
-                summary = "%d번 방, %s–%s, %d명으로 예약할까요?".formatted(room.get(), args.get("startAt"), args.get("endAt"),
-                        people.get());
-                others = Math.max(0, people.get() - 1);
+                if (people.isEmpty() && (room.get() < 1 || room.get() > 5)) {
+                    return error("ROOM_NOT_FOUND", "없는 방 번호예요. 빈방 찾기에서 다시 골라 주세요.");
+                }
+                // 인원을 빼면 진짜 도구처럼 방 인원 범위로 카드를 낸다(#132)
+                summary = "%d번 방, %s–%s, %s으로 예약할까요?".formatted(room.get(), args.get("startAt"), args.get("endAt"),
+                        people(room.get(), people));
+                others = people.map(p -> Math.max(0, p - 1)).orElse(minPeople(room.get()) - 1);
+                maxOthers = people.isPresent() ? others : maxPeople(room.get()) - 1;
             }
             case "start_now_reservation" -> {
                 Optional<Integer> room = intArg(args.get("roomId"));
                 Optional<Integer> people = intArg(args.get("headcount"));
-                if (room.isEmpty() || people.isEmpty() || args.get("endAt") == null) {
-                    return error("INVALID_ARGUMENT", "방·끝 시각·인원을 모두 넣어 주세요.");
+                if (room.isEmpty() || args.get("endAt") == null) {
+                    return error("INVALID_ARGUMENT", "방·끝 시각을 모두 넣어 주세요.");
                 }
-                summary = "%d번 방을 지금부터 %s까지 %d명으로 바로 쓸까요?".formatted(room.get(), args.get("endAt"), people.get());
-                others = Math.max(0, people.get() - 1);
+                if (people.isEmpty() && (room.get() < 1 || room.get() > 5)) {
+                    return error("ROOM_NOT_FOUND", "없는 방 번호예요. 빈방 찾기에서 다시 골라 주세요.");
+                }
+                summary = "%d번 방을 지금부터 %s까지 %s으로 바로 쓸까요?".formatted(room.get(), args.get("endAt"),
+                        people(room.get(), people));
+                others = people.map(p -> Math.max(0, p - 1)).orElse(minPeople(room.get()) - 1);
+                maxOthers = people.isPresent() ? others : maxPeople(room.get()) - 1;
             }
             case "continue_reservation" -> summary = "예약 %s 사용을 %s분 연장할까요?".formatted(args.get("reservationId"),
                     args.get("minutes"));
@@ -239,9 +250,23 @@ final class FixtureTools implements ToolGateway {
             }
         }
         String expiresAt = now.plusMinutes(5).toString();
-        var card = new ChatResult.Confirmation(name, "eval-token", summary, List.of(), others, expiresAt);
+        int max = Math.max(others, maxOthers);
+        var card = new ChatResult.Confirmation(name, "eval-token", summary, List.of(), others, expiresAt, others, max);
         return new Outcome(write(Map.of("summary", summary, "notes", List.of(), "needsParticipants", others,
-                "expiresAt", expiresAt)), false, Optional.of(card));
+                "minParticipants", others, "maxParticipants", max, "expiresAt", expiresAt)), false, Optional.of(card));
+    }
+
+    /** findRooms와 같은 방 인원: 1~4번 3~5명, 5번 5~8명 */
+    private static int minPeople(int roomId) {
+        return roomId == 5 ? 5 : 3;
+    }
+
+    private static int maxPeople(int roomId) {
+        return roomId == 5 ? 8 : 5;
+    }
+
+    private static String people(int roomId, Optional<Integer> people) {
+        return people.map(p -> p + "명").orElse("나 포함 %d~%d명".formatted(minPeople(roomId), maxPeople(roomId)));
     }
 
     // ---- 도움 ----
