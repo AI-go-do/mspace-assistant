@@ -140,25 +140,39 @@ final class TimetableGeometry {
         return Optional.of(new Calibration(a, p, false));
     }
 
-    /** 가로줄 위상: f = (y - a) / p 의 소수 부분이 모이는 곳. 0.02 간격 원형 히스토그램, ±0.08 안의 세기 합. 없으면 NaN */
-    private static double linePhase(List<double[]> lines, double a, double p) {
-        double bestPhase = Double.NaN;
-        double bestScore = 0;
+    /**
+     * 가로줄 위상: f = (y - a) / p 의 소수 부분이 모이는 곳. 0.02 간격 원형 히스토그램, ±0.08 안의 세기 합. 없으면 NaN.
+     * 정각선과 30분선이 같은 굵기·색이면 두 위상 점수가 비슷해 30분선을 정각으로 잡을 수 있다(시각 전체가 30분 밀림).
+     * 반 시간 떨어진 쪽 점수가 가장 높은 점수의 {@value #PHASE_AMBIGUOUS} 배 이상이면 정하지 않고 NaN을 돌려줘 모델 시각과 견주게 한다
+     */
+    static double linePhase(List<double[]> lines, double a, double p) {
+        double[] scores = new double[50];
+        int best = -1;
         for (int k = 0; k < 50; k++) {
             double phi = k / 50.0;
-            double score = 0;
             for (double[] l : lines) {
                 if (circular(frac((l[0] - a) / p) - phi) <= 0.08) {
-                    score += l[1];
+                    scores[k] += l[1];
                 }
             }
-            if (score > bestScore) {
-                bestScore = score;
-                bestPhase = phi;
+            if (scores[k] > 0 && (best < 0 || scores[k] > scores[best])) {
+                best = k;
             }
         }
-        return bestPhase;
+        if (best < 0) {
+            return Double.NaN;
+        }
+        double rival = 0;
+        for (int k = 0; k < 50; k++) {
+            if (circular((k - best) / 50.0) >= 0.3) {
+                rival = Math.max(rival, scores[k]);
+            }
+        }
+        return rival >= PHASE_AMBIGUOUS * scores[best] ? Double.NaN : best / 50.0;
     }
+
+    /** 반 시간 떨어진 위상 점수가 이 비율 이상이면 정각선을 정하지 않는다 */
+    static final double PHASE_AMBIGUOUS = 0.9;
 
     /** 위상에 맞는 가로줄 → {시, y}. 글자 가운데는 정각 줄과 같은 높이 ~ 0.65시간 아래라 위상을 -0.65 ~ 0.35로 옮겨 시를 정한다 */
     private static List<double[]> gridPoints(List<double[]> lines, double a, double p, double bestPhase) {
