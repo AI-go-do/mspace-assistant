@@ -60,10 +60,13 @@ public final class ProposalParser {
             return new Outcome(changed ? json.writeValueAsString(body) : text, false);
         }
         Object notes = body.get("notes");
-        Object needs = body.get("needsParticipants");
+        int needs = body.get("needsParticipants") instanceof Number n ? n.intValue() : 0;
+        // 인원을 정하지 않은 예약이면 범위(min~max)가 온다. 없으면(예전 결과) needs 하나로 본다
+        int min = body.get("minParticipants") instanceof Number n ? n.intValue() : needs;
+        int max = body.get("maxParticipants") instanceof Number n ? Math.max(min, n.intValue()) : min;
         var card = new Confirmation(tool, token.toString(), String.valueOf(body.get("summary")),
                 notes instanceof List<?> l ? l.stream().map(String::valueOf).toList() : List.of(),
-                needs instanceof Number n ? n.intValue() : 0, String.valueOf(body.get("expiresAt")));
+                needs, String.valueOf(body.get("expiresAt")), min, max);
         body.put("confirmation", CARD_NOTE);
         return new Outcome(json.writeValueAsString(body), false, Optional.of(card));
     }

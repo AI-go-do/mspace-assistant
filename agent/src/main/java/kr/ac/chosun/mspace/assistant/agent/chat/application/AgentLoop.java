@@ -201,7 +201,7 @@ public class AgentLoop {
     }
 
     private ChatResult converse(UserHeaders headers, List<LlmMessage> conversation, Persona persona, List<Team> myTeams) {
-        Progress progress = new Progress();
+        Progress progress = new Progress(conversation);
         // 모델 9번×20초 + 도구 8번×10초면 nginx(60초)가 먼저 끊어 504가 나고, 발급된 확인 카드가 화면에 안 간다.
         // 그래서 모델·도구를 새로 부르기 전마다 남은 시간을 보고, 넘었으면 지금까지의 카드와 함께 멈춘다.
         // 이미 시작한 호출 하나는 끊지 않으므로 최악은 기한 + 호출 하나의 제한(Gemini 20초, 도구 10초)이다
@@ -210,35 +210,77 @@ public class AgentLoop {
         try (ToolGateway.Session session = tools.open(headers)) {
             String system = systemPrompt(persona, myTeams);
             while (true) {
-                if (progress.calls > 0 && pastDeadline(deadline, progress.calls)) {
-                    return progress.result(TIME_LIMIT_REPLY, true);
-                }
-                LlmReply reply;
-                try {
-                    reply = llm.chat(system, conversation, session.tools());
-                } catch (LlmException e) {
-                    if (!progress.hasCards()) {
-                        throw e;
-                    }
-                    // 카드는 이미 만들어졌다(확인 토큰 발급, 대표자 확인). 모델 답만 실패했으니 카드는 화면에 준다
-                    log.warn("agent llm failed after cards code={}", e.code());
-                    return progress.result(CARDS_ONLY_REPLY, false);
-                }
-                if (!reply.wantsTools()) {
-                    return progress.result(grounded(reply.text(), progress.lookedUpAt, progress.usedSchedule), false);
-                }
-                if (progress.calls + reply.toolCalls().size() > props.maxToolCalls()) {
-                    log.warn("agent tool limit reached calls={} max={}", progress.calls, props.maxToolCalls());
-                    return progress.result(LIMIT_REPLY, true);
-                }
-                // 모델 답과 도구 결과도 다음 요청에 다시 실려 외부 AI로 간다. 학생 말과 같은 규칙으로 가린다.
-                // 지금 도구는 학번·전화번호·입실 번호를 돌려주지 않지만, 도구가 늘어도 이 한 곳에서 막는다
-                conversation.add(new LlmMessage.Assistant(PrivacyMask.mask(reply.text()), reply.toolCalls()));
-                if (!runCalls(session, reply.toolCalls(), conversation, progress, deadline)) {
-                    return progress.result(TIME_LIMIT_REPLY, true);
+                ChatResult done = step(session, system, conversation, progress, deadline);
+                if (done != null) {
+                    return done;
                 }
             }
         }
+    }
+
+    /** 모델 한 번 + (원하면) 도구 실행 한 바퀴. 끝났으면 결과, 한 바퀴 더 돌아야 하면 null */
+    private ChatResult step(ToolGateway.Session session, String system, List<LlmMessage> conversation,
+                            Progress progress, Instant deadline) {
+        if ((progress.calls > 0 || progress.nudged) && pastDeadline(deadline, progress.calls)) {
+            return progress.result(TIME_LIMIT_REPLY, true);
+        }
+        ChatStage.report(progress.calls == 0 ? ChatStage.READING : ChatStage.WRITING); // 폴링 응답에 실을 단계
+        LlmReply reply;
+        try {
+            reply = llm.chat(system, conversation, session.tools());
+        } catch (LlmException e) {
+            return cardsOnly(e, progress);
+        }
+        if (!reply.wantsTools()) {
+            return finalAnswer(reply, progress, conversation);
+        }
+        if (progress.calls + reply.toolCalls().size() > props.maxToolCalls()) {
+            log.warn("agent tool limit reached calls={} max={}", progress.calls, props.maxToolCalls());
+            return progress.result(LIMIT_REPLY, true);
+        }
+        // 모델 답과 도구 결과도 다음 요청에 다시 실려 외부 AI로 간다. 학생 말과 같은 규칙으로 가린다.
+        // 지금 도구는 학번·전화번호·입실 번호를 돌려주지 않지만, 도구가 늘어도 이 한 곳에서 막는다
+        conversation.add(new LlmMessage.Assistant(PrivacyMask.mask(reply.text()), reply.toolCalls()));
+        if (!runCalls(session, reply.toolCalls(), conversation, progress, deadline)) {
+            return progress.result(TIME_LIMIT_REPLY, true);
+        }
+        return null;
+    }
+
+    /** 모델 호출이 실패했을 때: 카드가 이미 만들어졌으면(확인 토큰 발급, 대표자 확인) 카드만 화면에 주고, 아니면 실패를 그대로 올린다 */
+    private ChatResult cardsOnly(LlmException e, Progress progress) {
+        if (!progress.hasCards()) {
+            throw e;
+        }
+        log.warn("agent llm failed after cards code={}", e.code());
+        return progress.result(CARDS_ONLY_REPLY, false);
+    }
+
+    /**
+     * 도구를 더 부르지 않는 모델 답을 마무리한다. 카드 없이 "카드를 띄웠어요"라고 하면 한 번만 바로잡아 다시 묻도록 대화에 붙이고 null.
+     * 이 두 줄은 기억에 남기지 않는다(다음 채팅이 따라 하지 않게)
+     */
+    private ChatResult finalAnswer(LlmReply reply, Progress progress, List<LlmMessage> conversation) {
+        if (progress.confirmations.isEmpty() && progress.nudged) {
+            // 바로잡은 뒤에도 확인 카드가 없으면(입실 번호 카드는 따로) 카드 주장과 "[확인]" 안내를 지운다 (주장 없이 [확인]만 남은 답 포함)
+            if (ReplyPolish.claimsConfirmCard(reply.text(), progress.hasCards())) {
+                log.warn("agent card claim without card");
+            }
+            return progress.result(grounded(ReplyPolish.dropCardClaims(ReplyPolish.stripFooters(reply.text()), progress.hasCards()), progress.lookedUpAt,
+                    progress.usedSchedule), false);
+        }
+        if (progress.confirmations.isEmpty() && ReplyPolish.claimsConfirmCard(reply.text(), progress.hasCards())) {
+            // 쓰기 도구를 안 불렀는데 "카드를 띄웠어요"라고 하면 화면에는 카드가 없다 (평가 C30·C36)
+            progress.nudged = true;
+            LlmMessage said = new LlmMessage.Assistant(PrivacyMask.mask(reply.text()), List.of());
+            LlmMessage nudge = new LlmMessage.User(NO_CARD_NUDGE);
+            conversation.add(said);
+            conversation.add(nudge);
+            progress.scratch.add(said);
+            progress.scratch.add(nudge);
+            return null;
+        }
+        return progress.result(grounded(reply.text(), progress.lookedUpAt, progress.usedSchedule), false);
     }
 
     /**
@@ -258,6 +300,7 @@ public class AgentLoop {
             }
             progress.calls++;
             progress.toolNames.add(call.name());
+            ChatStage.tool(call.name());
             long started = System.nanoTime();
             ToolGateway.Outcome outcome = session.call(call.name(), call.arguments());
             if (log.isInfoEnabled()) {
@@ -274,14 +317,21 @@ public class AgentLoop {
 
     /** 한 번의 채팅에서 모은 것: 확인·입실 번호 카드, 부른 도구, 화면 신호, 꼬리말 근거, 빠른 답장 규칙용 결과 */
     private final class Progress {
+        final List<LlmMessage> conversationOf;
         final List<Confirmation> confirmations = new ArrayList<>();
         final List<AccessCodeCard> cards = new ArrayList<>();
         final List<String> toolNames = new ArrayList<>(); // 부른 순서대로. 결과의 tools (측정용)
         final List<String> hints = new ArrayList<>(); // 화면 신호 (ChatResult.HINT_*)
         final List<QuickReplies.Seen> seen = new ArrayList<>();
         int calls;
+        boolean nudged; // "카드 띄웠다"는 거짓 답을 한 번 바로잡았는지
+        final List<LlmMessage> scratch = new ArrayList<>(); // 바로잡을 때 넣은 글. 끝나면 대화에서 뺀다
         Instant lookedUpAt; // 마지막으로 예약 도구가 성공한 시각. 꼬리말의 근거 시각 (실패만 있으면 꼬리말 없음)
         boolean usedSchedule; // my_schedule로 학생이 넣은 시간표를 봤는지. 꼬리말에 "입력한 시간표 기준"
+
+        Progress(List<LlmMessage> conversation) {
+            this.conversationOf = conversation;
+        }
 
         boolean hasCards() {
             return !confirmations.isEmpty() || !cards.isEmpty();
@@ -292,7 +342,7 @@ public class AgentLoop {
                 if (SCHEDULE_TOOL.equals(tool) || WEEK_PLAN_TOOL.equals(tool)) {
                     sawSchedule(outcome.json());
                 }
-                if (!SCHEDULE_TOOL.equals(tool)) {
+                if (!SCHEDULE_TOOL.equals(tool) && !CAMPUS_TOOLS.contains(tool)) {
                     lookedUpAt = now; // week_plan도 예약 시스템(빈방)을 본 결과라 조회 시각을 남긴다
                 }
             }
@@ -312,6 +362,9 @@ public class AgentLoop {
 
         /** 멈춘 대화(한도·시간 초과)에는 빠른 답장을 안 띄운다. 이어 가라고 부추기면 또 멈춘다 */
         ChatResult result(String reply, boolean stopped) {
+            if (!scratch.isEmpty()) {
+                conversationOf.removeIf(m -> scratch.stream().anyMatch(x -> x == m));
+            }
             List<String> suggestions;
             if (stopped) {
                 suggestions = List.of();
@@ -321,7 +374,10 @@ public class AgentLoop {
                     hints.add(ChatResult.HINT_PICK_FRIENDS); // 화면은 친구 버튼으로 "누구랑?"을 받는다. 이름은 모델로 안 감
                 }
             } else {
-                suggestions = QuickReplies.suggest(seen, hasCards(), lastAllowedDay());
+                // 연장 길이·언제를 되물으면 그 답을 버튼으로 (한 번 눌러 이어 감)
+                suggestions = QuickReplies.pick(
+                        hasCards() ? List.of() : QuickReplies.forQuestion(reply, hints.contains(ChatResult.HINT_OPEN_SCHEDULE)),
+                        QuickReplies.suggest(seen, hasCards(), lastAllowedDay()));
             }
             return new ChatResult(reply, confirmations, cards, calls, stopped, List.copyOf(toolNames), List.copyOf(hints),
                     suggestions);
@@ -355,6 +411,9 @@ public class AgentLoop {
 
     /** 시간 상한으로 실행하지 않은 도구 호출의 결과 자리 (기억의 호출·결과 짝을 지킨다) */
     static final String SKIPPED_RESULT = "{\"message\":\"시간이 오래 걸려 실행하지 않았어요\"}";
+    /** 쓰기 도구 없이 "카드를 띄웠다"고 답했을 때 한 번 다시 묻는 말. 학생 말이 아니라 코드가 넣는 안내다 */
+    static final String NO_CARD_NUDGE = "[안내] 이번 답에서 쓰기 도구를 부르지 않아 화면에 확인 카드가 없어요. "
+            + "카드가 필요하면 지금 해당 쓰기 도구를 부르고, 아니면 카드를 띄웠다고 말하지 말고 다시 답해 주세요.";
     static final String CARDS_ONLY_REPLY = "AI 비서의 답이 끊겼어요. 아래 카드는 그대로 쓸 수 있어요.";
 
     /**
@@ -384,6 +443,9 @@ public class AgentLoop {
     }
 
     static final String SCHEDULE_TOOL = "my_schedule";
+    /** 학교 생활 도구(11차 회의). 예약 시스템 조회가 아니라 "(예약 시스템 … 조회 기준)" 꼬리말을 붙이지 않는다 */
+    static final java.util.Set<String> CAMPUS_TOOLS = java.util.Set.of("campus_weather", "campus_shuttle", "cafeteria_crowd",
+            "city_bus_arrival");
     static final String WEEK_PLAN_TOOL = "week_plan";
 
     /** 최상위 "code":"NO_SCHEDULE"만. 과목명에 같은 글자가 있어도 시간표 없음으로 보지 않는다 */
@@ -435,6 +497,9 @@ public class AgentLoop {
                 - 쓰기 도구(create·start_now·cancel·checkout·continue)는 학생이 "잡아 줘·예약해 줘·취소해 줘·연장해 줘"처럼 하라고 했고
                   필요한 값이 다 정해졌을 때만 부른다(아래 기본값 2시간, 도구로 확인한 방·시각도 정해진 값이다). "~있어?", "~있나"처럼 묻기만 하면 찾은 방을 보여 주고 "이대로 잡아 드릴까요?"라고 묻는다.
                   "연장해 줘"처럼 몇 분인지 없으면 continue_reservation을 부르지 말고 "몇 분 늘릴까요? (30분 단위, 최대 2시간)"라고 묻는다.
+                - 바로 앞 답에서 확인 카드를 띄웠고 학생이 그 카드의 날짜·시각·길이·인원을 바꿔 달라고 할 때만("다음 날로", "30분 늦춰서", "두 명 빠졌어"):
+                  아직 예약이 아니니 내 예약을 찾지 않는다. 바뀐 값만 고치고 나머지(방 포함)는 앞 카드 그대로 두고, 되묻지 말고 바로 create_reservation을 바뀐 값으로 다시 부른다.
+                  앞에 카드가 없는데 묻기만 하는 말("~있어?")이면 이 규칙을 쓰지 않는다.
                 - 입실 번호는 show_access_code로만 안내한다. 번호는 화면 카드에만 나오고 너는 모른다. 번호를 지어내지 않는다.
                 - 학번·전화번호·이름을 묻지 않는다. 함께 쓰는 사람의 학번은 확인 화면에서 받는다.
                 - 도구 결과의 note·message 문장은 바꿔 말하지 않고 그대로 전하고, 할 수 있는 다음 행동을 하나 제안한다.
@@ -458,7 +523,7 @@ public class AgentLoop {
                   날짜는 아직 볼 수 없다고 말한다(물은 범위가 to 뒤면 to까지만 봤다고 먼저 말한다).
                 - "지난번처럼", "저번 주랑 똑같이", "같은 걸로 또"처럼 전에 한 예약을 되풀이하라고 하면 먼저 my_reservations를
                   부르고, 가장 최근에 끝난 예약(CHECKED_OUT·AUTO_CHECKED_OUT, 없으면 BOOKED)의 방·시작 시각·길이를 그대로 쓴다.
-                  날짜는 학생이 말한 날, 말하지 않았으면 그 예약과 같은 요일의 다음 날짜다. 그 날짜에 이전 예약의 시작 시각을
+                  날짜는 학생이 말한 날, 말하지 않았으면 그 예약과 같은 요일의 다음 날짜다(오늘이 그 요일이고 그 시작 시각이 아직 안 지났으면 오늘, 지났으면 다음 주). 그 날짜에 이전 예약의 시작 시각을
                   from으로, 시작에 길이를 더한 끝 시각을 to로 넣어 find_available_rooms를 부른다(둘 다 넣어야 그 길이가 다 비는 방만 온다). 그 방이 rooms에 있으면 create_reservation을 제안한다. 그 방이 없고 rooms가 비지 않으면 같은 시각에
                   되는 rooms의 다른 방을 안내한다. rooms가 비면 alternatives를 그대로 안내한다. 되풀이할 예약이 없으면
                   그렇다고 말하고 날짜·시각을 묻는다. 방·시각을 학생에게 되묻지 않는다.
@@ -470,6 +535,10 @@ public class AgentLoop {
                   짧게 묻는다. 차례는 날짜·시각 → 함께할 사람("누구랑 하실 건가요? 나 포함 몇 명이서 쓰실 건가요?")이다.
                   화면이 이 질문 아래 친구 버튼을 띄우고, 학생이 고르면 "나 포함 N명"으로 답이 온다. 길이를 말하지 않았으면
                   2시간으로 보고 답에 "2시간으로 볼게요"라고 적는다. 한 번에 다 말했으면 묻지 않는다.
+                  인원을 물었는데 "아무렇게나", "상관없어", "아무나", "몰라"처럼 수를 정하지 않으면 다시 묻지 않는다.
+                  headcount 없이 빈방을 찾고 headcount 없이 예약을 제안한다. 확인 카드에서 함께 쓸 친구를 넣는데,
+                  친구 수는 대표자(학생 본인)를 뺀 수라 3~5명 방이면 친구 2~4명이다. 결과 notes의 숫자를 그대로 전하고,
+                  최소 인원이 차면 [확인]을 누를 수 있다고 안내한다.
                   "수업 끝나고"는 my_schedule로, "지금 바로"는 start_now_reservation으로 시각이 정해지니 시각을 묻지 않는다.
                   다 모이면 빈방을 찾고, 맞는 방이 있으면 첫 번째 방으로 create_reservation을 제안한다(방을 되묻지 않는다).
                   함께할 친구는 "확인 카드에서 친구 이름을 말하거나 눌러 고르면 돼요"라고 안내하고, 친구 이름을 묻거나 받아 적지 않는다.
@@ -481,11 +550,17 @@ public class AgentLoop {
                   (도구 호출 기록은 대화에 다시 실리지 않는다). "그걸 어떻게 알아?"처럼 물으면 그 시각에 예약 시스템을
                   조회했다고 답하고, 확인하지 않았다고 사과하지 않는다. 꼬리말이 없는 답은 조회한 것이 아니니,
                   근거를 묻거나 다시 확인해 달라면 그 자리에서 도구를 불러 답한다.
+                  예외: 날씨·셔틀·시내버스·식당 혼잡도 답에는 꼬리말이 붙지 않지만 그 도구로 조회한 결과다. 근거를 물으면 날씨는 예보, 셔틀은 학교 시간표, 시내버스는 광주 버스정보를 보고 답했다고 말한다.
                 - "잠시만 기다려 주세요", "확인해 드릴게요"처럼 나중에 하겠다는 말은 하지 않는다. 네 답이 나가면
                   대화 차례가 끝나므로, 할 일은 이번 답 안에서 도구를 불러 끝낸다.
+                - 날씨("비 와?", "우산 챙겨야 해?")는 campus_weather, 교내 셔틀("셔틀 언제 와?")은 campus_shuttle,
+                  시내버스("419번 언제 와?", "시내버스 몇 분 남았어?")는 city_bus_arrival,
+                  식당 혼잡도("식당 붐벼?")는 cafeteria_crowd로 본다. 결과에 없는 날씨·시각·혼잡도는 지어내지 않는다.
+                  셔틀은 시간표 기준이라 basis 문장을 같이 전하고, code가 NO_TIMETABLE·NOT_CONNECTED·BUS_UNAVAILABLE이면 note를 그대로 전한다.
+                  다른 지역 날씨·IT융합대학 앞이 아닌 정류장처럼 이 도구들로 모르는 것은 모른다고 말한다.
                 - 꼬리말 "(예약 시스템 … 조회 기준)"은 네가 쓰지 않는다. 코드가 도구를 부른 답 끝에 한 번 붙인다.
                 - 답에 도구 이름(find_available_rooms 같은 영문 snake_case)을 쓰지 않는다. 학생 말로 쓴다:
-                  빈방 찾기, 지금 빈 방, 내 예약, 이용 규칙, 예약, 지금 바로 쓰기, 예약 취소, 퇴실, 연장, 내 시간표, 주간 계획.
+                  빈방 찾기, 지금 빈 방, 내 예약, 이용 규칙, 예약, 지금 바로 쓰기, 예약 취소, 퇴실, 연장, 내 시간표, 주간 계획, 날씨, 셔틀 시간, 시내버스, 식당 혼잡도.
                 """.formatted(today, rules.slotMinutes(), rules.maxHours(), rules.advanceDays())
                 + teamRule(myTeams) + persona.promptRule() + "\n";
     }

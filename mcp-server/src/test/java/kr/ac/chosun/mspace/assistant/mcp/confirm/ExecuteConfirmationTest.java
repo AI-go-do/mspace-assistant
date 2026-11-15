@@ -67,7 +67,7 @@ class ExecuteConfirmationTest {
     @DisplayName("15:59:30에 16:00 끝으로 제안 → 16:00:10에 확인하면 core를 부르지 않고 400, 토큰은 남는다")
     void endPassedBeforeConfirm() {
         // given
-        String token = store.issue(ME, new PendingAction.StartNow(2, END, 1)).token();
+        String token = store.issue(ME, new PendingAction.StartNow(2, END, 0, 0)).token();
         clock.now = Instant.parse("2026-11-03T07:00:10Z");
 
         // when / then
@@ -84,7 +84,7 @@ class ExecuteConfirmationTest {
     @DisplayName("끝 시각이 아직 뒤면 그대로 실행된다")
     void endStillAhead() {
         // given
-        String token = store.issue(ME, new PendingAction.StartNow(2, END, 1)).token();
+        String token = store.issue(ME, new PendingAction.StartNow(2, END, 0, 0)).token();
         when(core.startNow(any(), anyInt(), any(), anyList(), anyString()))
                 .thenReturn(new CreatedReservation(9, 2, END.minusMinutes(1), END, "BOOKED", 1, "482913", false));
 

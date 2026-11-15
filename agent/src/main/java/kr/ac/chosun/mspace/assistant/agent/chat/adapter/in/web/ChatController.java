@@ -11,6 +11,7 @@ import kr.ac.chosun.mspace.assistant.agent.chat.application.AgentLoop;
 import kr.ac.chosun.mspace.assistant.agent.chat.application.AgentProperties;
 import kr.ac.chosun.mspace.assistant.agent.chat.application.ChatJobProperties;
 import kr.ac.chosun.mspace.assistant.agent.chat.application.ChatJobs;
+import kr.ac.chosun.mspace.assistant.agent.chat.application.ChatStage;
 import kr.ac.chosun.mspace.assistant.agent.chat.application.ConversationMemory;
 import kr.ac.chosun.mspace.assistant.agent.chat.application.MemberKey;
 import kr.ac.chosun.mspace.assistant.agent.chat.application.UserHeaders;
@@ -110,9 +111,7 @@ class ChatController {
         }
         return jobs.find(jobId, user)
                 .<ResponseEntity<Object>>map(view -> ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                        .body(view.status() == ChatJobs.Status.PENDING
-                                ? new Pending(view.jobId(), view.status(), jobProps.pollAfter().toMillis())
-                                : view))
+                        .body(view.status() == ChatJobs.Status.PENDING ? pending(view, user) : view))
                 .orElseGet(() -> error(HttpStatus.NOT_FOUND, "CHAT_JOB_NOT_FOUND",
                         "대화 결과를 찾지 못했어요. 다시 보내 주세요."));
     }
@@ -145,6 +144,12 @@ class ChatController {
     record Accepted(String jobId, ChatJobs.Status status, long pollAfterMs) {
     }
 
-    record Pending(String jobId, ChatJobs.Status status, long pollAfterMs) {
+    /** stage·stageText: 지금 하는 일(READING·TOOL·WRITING)과 화면에 그대로 보여 줄 글. "생각하는 중" 대신 쓴다 */
+    record Pending(String jobId, ChatJobs.Status status, long pollAfterMs, String stage, String stageText) {
+    }
+
+    private Pending pending(ChatJobs.View view, UserHeaders user) {
+        ChatStage.Now now = jobs.stage(view.jobId(), user).orElse(ChatStage.READING);
+        return new Pending(view.jobId(), view.status(), jobProps.pollAfter().toMillis(), now.code(), now.text());
     }
 }

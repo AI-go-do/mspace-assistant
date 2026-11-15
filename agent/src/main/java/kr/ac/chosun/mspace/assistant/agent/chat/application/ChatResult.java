@@ -29,9 +29,19 @@ public record ChatResult(String reply, List<Confirmation> confirmations, List<Ac
      */
     public static final String HINT_PICK_FRIENDS = "PICK_FRIENDS";
 
-    /** needsParticipants: 확인 카드에서 받을 학번 수 */
+    /**
+     * needsParticipants: 확인 카드에서 꼭 받을 학번 수(= minParticipants). 대표자 빼고.
+     * min~maxParticipants: 받을 수 있는 학번 수. 인원을 말했으면 둘이 같고, 말하지 않았으면("아무렇게나") 방 최소−1 ~ 최대−1.
+     * 화면은 max개 칸을 그리고 min개를 채우면 [확인]을 켠다
+     */
     public record Confirmation(String tool, String token, String summary, List<String> notes, int needsParticipants,
-                               String expiresAt) {
+                               String expiresAt, int minParticipants, int maxParticipants) {
+
+        /** 학번 수가 정해진 카드 */
+        public Confirmation(String tool, String token, String summary, List<String> notes, int needsParticipants,
+                            String expiresAt) {
+            this(tool, token, summary, notes, needsParticipants, expiresAt, needsParticipants, needsParticipants);
+        }
     }
 
     /** 번호는 들어 있지 않다. 카드를 그릴 때 화면이 따로 받는다 (모델·대화 기록에 번호가 남지 않게) */
