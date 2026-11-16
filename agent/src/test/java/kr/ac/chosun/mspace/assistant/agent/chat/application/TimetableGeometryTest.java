@@ -195,6 +195,11 @@ class TimetableGeometryTest {
         g.fillRect(50, 456, 100, 244);
         g.setColor(Color.WHITE);
         g.fillRect(58, 212, 70, 14);   // 글자 자리(흰색)
+        // 수요일 같은 색 9:00~11:30 + 칸 안쪽 너비를 다 덮는 굵은 흰 가로획 6줄(y346~351). 왼쪽 여백 12픽셀은 칸 색이라 틈이 아니다
+        g.setColor(new Color(130, 150, 180));
+        g.fillRect(250, 201, 100, 249);
+        g.setColor(Color.WHITE);
+        g.fillRect(262, 346, 86, 6);
         g.dispose();
         ByteArrayOutputStream png = new ByteArrayOutputStream();
         ImageIO.write(img, "png", png);
@@ -209,7 +214,8 @@ class TimetableGeometryTest {
         String answer = """
                 {"hours":%s,"classes":[
                   {"dayOfWeek":"FRI","startTime":"09:00","endTime":"10:15","name":"동아리 활동","box_2d":[134,125,217,375]},
-                  {"dayOfWeek":"MON","startTime":"09:00","endTime":"11:15","name":"틈이 경계 안","box_2d":[134,125,287,375]}]}"""
+                  {"dayOfWeek":"MON","startTime":"09:00","endTime":"11:15","name":"틈이 경계 안","box_2d":[134,125,287,375]},
+                  {"dayOfWeek":"WED","startTime":"09:00","endTime":"10:15","name":"굵은 글자","box_2d":[134,625,217,875]}]}"""
                 .formatted(hours);
 
         // when
@@ -219,7 +225,8 @@ class TimetableGeometryTest {
         // 둘째: 모델 아래 끝 11:15(y430) → 0.45시간 경계 y475가 다음 칸 안이라 틈(y450~455)이 경계 안에 있다
         assertThat(out).containsExactly(
                 new ClassDraft("FRI", "09:00", "11:30", "동아리 활동"),
-                new ClassDraft("MON", "09:00", "11:30", "틈이 경계 안"));
+                new ClassDraft("MON", "09:00", "11:30", "틈이 경계 안"),
+                new ClassDraft("WED", "09:00", "11:30", "굵은 글자"));
     }
 
     @Test

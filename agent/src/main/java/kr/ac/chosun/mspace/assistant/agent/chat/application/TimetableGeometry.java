@@ -340,7 +340,7 @@ final class TimetableGeometry {
         int mid = (y0 + y1) / 2;
         List<Integer> tops = new ArrayList<>();
         List<Integer> bottoms = new ArrayList<>();
-        Columns inner = new Columns(x0 + w / 10, x1 - w / 10);
+        Columns inner = new Columns(x0 + w / 10, x1 - w / 10, x0 + 1, x0 + Math.max(2, w / 10));
         for (int i = 1; i <= 5; i++) {
             int x = x0 + w * i / 6;
             int seed = seed(x, mid, y0, y1, color);
@@ -431,7 +431,7 @@ final class TimetableGeometry {
         for (int y = from + dir; dir < 0 ? y >= limit : y <= limit; y += dir) {
             if (same(x, y, color)) {
                 last = y;
-            } else if (Math.abs(y - last) > maxGap || separator(y, dir, xa, xb, color) || gap(y, dir, xa, xb, color, maxGap, strict ? 2 : 0)) {
+            } else if (Math.abs(y - last) > maxGap || separator(y, dir, xa, xb, color) || gap(y, dir, xa, xb, color, maxGap, strict ? 2 : 0) && (!strict || edgeEmpty(y, color, inner))) {
                 break;
             }
         }
@@ -439,7 +439,15 @@ final class TimetableGeometry {
     }
 
     /** 칸 안쪽 가로 범위(양옆 10%를 뺀 열) */
-    private record Columns(int from, int to) {
+    private record Columns(int from, int to, int edgeFrom, int edgeTo) {
+    }
+
+    /**
+     * 엄한 틈 판정의 추가 근거: 틈 첫 줄에서 칸 왼쪽 가장자리(너비 10%)에도 칸 색이 거의 없어야 칸 사이 틈이다.
+     * 칸 안의 굵은 흰 글자는 왼쪽 여백이 칸 색이라 여기서 걸러진다
+     */
+    private boolean edgeEmpty(int y, int[] color, Columns inner) {
+        return coverage(y, inner.edgeFrom(), inner.edgeTo(), color) < 0.1;
     }
 
     private boolean separator(int y, int dir, int xa, int xb, int[] color) {
