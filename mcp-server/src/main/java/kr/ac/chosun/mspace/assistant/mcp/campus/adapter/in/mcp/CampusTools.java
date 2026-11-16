@@ -62,7 +62,7 @@ class CampusTools {
                     running(지금 걸친 "수시 운행" 같은 시간대, 없으면 null), upcoming(곧 시작하는 그런 시간대)이 있다.
                     running이나 upcoming이 있으면 그 시간대 안내를 먼저 전한다.
                     답할 때 basis 문장을 꼭 같이 전한다.
-                    code가 NO_TIMETABLE이면 시간표가 없는 것이니 note를 그대로 전하고 시각을 지어내지 않는다.
+                    code가 NO_TIMETABLE(시간표 없음)이나 HOLIDAY(공휴일, 전 노선 운행 안 함)면 note를 그대로 전하고 시각을 지어내지 않는다.
                     next·running·upcoming이 모두 비면 그 시각 뒤로 남은 차가 없다. 시내버스는 city_bus_arrival로 본다.""",
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = true))
     ShuttleTimes campusShuttle(

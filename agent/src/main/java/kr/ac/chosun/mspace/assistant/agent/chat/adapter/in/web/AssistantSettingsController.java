@@ -7,7 +7,9 @@ import static kr.ac.chosun.mspace.assistant.agent.chat.adapter.in.web.WebRequest
 import java.util.List;
 import java.util.Optional;
 import kr.ac.chosun.mspace.assistant.agent.chat.application.AgentProperties;
+import kr.ac.chosun.mspace.assistant.agent.chat.application.ConfirmationGateway;
 import kr.ac.chosun.mspace.assistant.agent.chat.application.DailyBriefing;
+import kr.ac.chosun.mspace.assistant.agent.chat.application.LeaveBriefGateway;
 import kr.ac.chosun.mspace.assistant.agent.chat.application.MemberKey;
 import kr.ac.chosun.mspace.assistant.agent.chat.application.Persona;
 import kr.ac.chosun.mspace.assistant.agent.chat.application.PersonaStore;
@@ -15,17 +17,20 @@ import kr.ac.chosun.mspace.assistant.agent.chat.application.UserHeaders;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 모델 없이 바로 답하는 화면용 API.
  * <ul>
  *   <li>GET /api/agent/briefing: 오늘 브리핑(수업·수업 뒤 쓸 수 있는 칸·내 예약·지금 빈 방 + 읽어 줄 문장 + 한 번에 잡기 버튼 문장). 도구 3~4개 직접 호출</li>
+ *   <li>GET /api/agent/leave-brief?at=&amp;mode=: 나갈 때 안내(셔틀·시내버스·날씨 한 줄). mcp-server가 고정 문장에 값만 끼운다. 모델 호출 0</li>
  *   <li>GET·PUT /api/agent/persona: 비서 성향(조용히·알아서·잔소리) 보기·바꾸기. 학생별 저장 (설계 5.v)</li>
  * </ul>
  */
@@ -33,11 +38,13 @@ import org.springframework.web.bind.annotation.RestController;
 class AssistantSettingsController {
 
     private final DailyBriefing briefing;
+    private final LeaveBriefGateway leaveBrief;
     private final PersonaStore personas;
     private final AgentProperties props;
 
-    AssistantSettingsController(DailyBriefing briefing, PersonaStore personas, AgentProperties props) {
+    AssistantSettingsController(DailyBriefing briefing, LeaveBriefGateway leaveBrief, PersonaStore personas, AgentProperties props) {
         this.briefing = briefing;
+        this.leaveBrief = leaveBrief;
         this.personas = personas;
         this.props = props;
     }
@@ -50,6 +57,19 @@ class AssistantSettingsController {
             return loginRequired();
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(briefing.today(user));
+    }
+
+    /** 나갈 때 안내. 형식 검사(at·mode)는 mcp-server가 하고 상태 코드·본문을 그대로 돌려준다 */
+    @GetMapping("/api/agent/leave-brief")
+    ResponseEntity<Object> leaveBrief(@RequestHeader HttpHeaders headers, @RequestParam(required = false) String at,
+                                      @RequestParam(required = false) String mode) {
+        UserHeaders user = user(props, headers);
+        if (user.isEmpty()) {
+            return loginRequired();
+        }
+        ConfirmationGateway.Relayed relayed = leaveBrief.relay(user, at, mode);
+        return ResponseEntity.status(relayed.status()).cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_JSON).body(relayed.json());
     }
 
     /** 비서 성향 보기. 고른 적 없으면 기본(알아서) */

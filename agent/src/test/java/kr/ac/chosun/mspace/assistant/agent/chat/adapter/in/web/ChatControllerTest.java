@@ -112,7 +112,7 @@ class ChatControllerTest {
                         new ChatController(agent, props, jobs, jobProps, memory),
                         new ConfirmationController(confirmations, followUp, mock(AccessCodeGateway.class), props),
                         new ScheduleController(mock(ScheduleGateway.class), timetable, props),
-                        new AssistantSettingsController(dailyBriefing, personas, props))
+                        new AssistantSettingsController(dailyBriefing, (u, a, m) -> new kr.ac.chosun.mspace.assistant.agent.chat.application.ConfirmationGateway.Relayed(503, "{}"), personas, props))
                 .setControllerAdvice(new AgentErrors())
                 .build();
         when(agent.run(any(UserHeaders.class), anyList(), anyString()))
