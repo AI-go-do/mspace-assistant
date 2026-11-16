@@ -67,6 +67,23 @@ class KmaWeatherClientTest {
     }
 
     @Test
+    @DisplayName("지금 시각 칸이 없으면(02시대, 02시 발표는 03시부터) 기온은 가까운 칸으로, 날씨 코드는 모름(null)")
+    void noExactHourNoNowCode() {
+        // given: 오늘 02:20, 03시 칸에만 비
+        String today = "20261116";
+        String body = body(List.of(
+                new String[] {"TMP", today, "0300", "5"}, new String[] {"SKY", today, "0300", "4"},
+                new String[] {"PTY", today, "0300", "1"}, new String[] {"POP", today, "0300", "80"}));
+
+        // when
+        Forecast f = client.parse(body, LocalDateTime.of(TODAY, java.time.LocalTime.of(2, 20))).orElseThrow();
+
+        // then: "지금 비가 와요"라고 하지 않게 nowCode는 비운다
+        assertThat(f.nowTemperature()).isEqualTo(5.0);
+        assertThat(f.nowCode()).isNull();
+    }
+
+    @Test
     @DisplayName("TMN·TMX가 없는 날은 시각별 기온에서 최저·최고를 고르고, 낮에 눈이 있으면 눈")
     void fallbackMinMaxAndSnow() {
         // given

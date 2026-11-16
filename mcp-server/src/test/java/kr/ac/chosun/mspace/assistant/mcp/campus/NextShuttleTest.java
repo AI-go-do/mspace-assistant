@@ -70,8 +70,11 @@ class NextShuttleTest {
     @Test
     @DisplayName("수시 운행 시작 직전(07:39)에는 1분 뒤 시작하는 본관 수시 운행을 안내한다 (사회과학관 08:20이 아니라)")
     void beforeFrequentStarts() {
+        // given: 본관 수시 운행은 07:40부터
+        String when = "07:39:00";
+
         // when
-        NextShuttle s = at("07:39:00").orElseThrow();
+        NextShuttle s = at(when).orElseThrow();
 
         // then
         assertThat(s).isEqualTo(new NextShuttle("본관 순환", "07:40", 1, "5~10분 간격으로 와요"));
