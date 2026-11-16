@@ -332,7 +332,7 @@ final class TimetableGeometry {
         // 옅은 칸은 바탕·회색 선과 색 거리가 가까워, 허용 거리를 칸과 바탕 거리의 절반으로 줄인다(12~30)
         double tolerance = Math.clamp(distance(found, background) / 2, 12, COLOR_TOLERANCE);
         int[] color = {found[0], found[1], found[2], (int) Math.round(tolerance)};
-        // 모델 상자가 30분 가까이 어긋나도 찾게 위아래로 0.45시간 더 본다. 그보다 멀면 다른 칸일 수 있어 보지 않는다
+        // 모델 상자가 30분 가까이 어긋나도 찾게 위아래로 0.45시간 더 본다. 그 경계에서도 칸 색이 이어지면 reach가 끝까지 따라간다
         int margin = (int) Math.round(0.45 * cal.slope());
         int maxGap = (int) Math.round(0.4 * cal.slope());
         int top = Math.max(0, y0 - margin);
@@ -347,8 +347,8 @@ final class TimetableGeometry {
             if (seed < 0) {
                 continue;
             }
-            tops.add(extend(x, seed, -1, top, maxGap, color, inner));
-            bottoms.add(extend(x, seed, +1, bottom, maxGap, color, inner));
+            tops.add(reach(x, seed, -1, top, maxGap, color, inner));
+            bottoms.add(reach(x, seed, +1, bottom, maxGap, color, inner));
         }
         if (tops.size() < 3) {
             return Optional.empty();
@@ -403,6 +403,19 @@ final class TimetableGeometry {
             }
         }
         return -1;
+    }
+
+    /**
+     * 먼저 모델 상자 ± 0.45시간 안에서 끝을 찾고, 그 경계까지 칸 색이 이어져 있으면(모델 상자가 칸보다 짧게 잡힘) 그림 끝까지 더 따라간다 (TS-20).
+     * 3시간짜리 칸에서 모델이 아래 끝을 1시간 넘게 짧게 적으면 14:00~17:00이 14:00~15:45로 잘렸다.
+     * 더 따라가도 같은 색이 끊기거나 칸 사이 경계선·틈이 나오면 멈추므로 아래 칸과 합쳐지지 않는다
+     */
+    private int reach(int x, int from, int dir, int limit, int maxGap, int[] color, Columns inner) {
+        int end = extend(x, from, dir, limit, maxGap, color, inner);
+        if (Math.abs(end - limit) > 1) {
+            return end;
+        }
+        return extend(x, end, dir, dir < 0 ? 0 : height - 1, maxGap, color, inner);
     }
 
     /**
