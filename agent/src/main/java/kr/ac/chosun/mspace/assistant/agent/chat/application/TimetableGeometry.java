@@ -408,11 +408,11 @@ final class TimetableGeometry {
     /**
      * 먼저 모델 상자 ± 0.45시간 안에서 끝을 찾고, 그 경계까지 칸 색이 이어져 있으면(모델 상자가 칸보다 짧게 잡힘) 그림 끝까지 더 따라간다 (TS-20).
      * 3시간짜리 칸에서 모델이 아래 끝을 1시간 넘게 짧게 적으면 14:00~17:00이 14:00~15:45로 잘렸다.
-     * 더 따라갈 때는 칸 사이 틈을 더 엄하게 본다: 칸 색이 거의 없는 줄이 2줄만 이어진 뒤 다시 꽉 찬 줄이 나와도 다른 칸으로 보고 멈춘다
-     * (같은 색 칸 사이 4~9픽셀 틈을 글자로 보고 합치지 않게)
+     * 칸 사이 틈은 엄하게 본다: 칸 색이 거의 없는 줄이 2줄만 이어진 뒤 다시 꽉 찬 줄이 나와도 다른 칸으로 보고 멈춘다
+     * (같은 색 칸 사이 4~9픽셀 틈을 글자로 보고 합치지 않게. 틈이 0.45시간 경계 안에 있어도 같다). 글자 줄은 칸 너비를 다 덮지 않아 걸리지 않는다
      */
     private int reach(int x, int from, int dir, int limit, int maxGap, int[] color, Columns inner) {
-        int end = extend(x, from, dir, limit, maxGap, color, inner, false);
+        int end = extend(x, from, dir, limit, maxGap, color, inner, true);
         if (Math.abs(end - limit) > 1) {
             return end;
         }
@@ -460,7 +460,7 @@ final class TimetableGeometry {
 
     /**
      * 칸 너비 전체에 칸 색이 거의 없는 줄이 한 시간의 10%(최소 3줄) 넘게 이어진 뒤 다시 꽉 찬 줄이 나오면 칸 사이 틈(10분 쉬는 시간 등)이다.
-     * 굵은 흰 글자도 한두 줄은 거의 비어 보일 수 있어, 짧게 빈 줄은 글자로 본다. minRows가 0보다 크면 그 줄 수만 비어도 틈으로 본다(reach의 추가 따라가기)
+     * 굵은 흰 글자도 한두 줄은 거의 비어 보일 수 있어, 짧게 빈 줄은 글자로 본다. minRows가 0보다 크면 그 줄 수만 비어도 틈으로 본다(reach)
      */
     private boolean gap(int y, int dir, int xa, int xb, int[] color, int maxGap, int minRows) {
         int need = minRows > 0 ? minRows : Math.max(3, (int) Math.round(maxGap / 4.0));

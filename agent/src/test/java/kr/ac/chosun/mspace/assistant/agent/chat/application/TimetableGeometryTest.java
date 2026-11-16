@@ -208,14 +208,18 @@ class TimetableGeometryTest {
         // 모델이 첫 칸 아래 끝을 10:15(y325)로 짧게 적음. 0.45시간 경계(y370)까지 칸 색이 이어진다
         String answer = """
                 {"hours":%s,"classes":[
-                  {"dayOfWeek":"FRI","startTime":"09:00","endTime":"10:15","name":"동아리 활동","box_2d":[134,125,217,375]}]}"""
+                  {"dayOfWeek":"FRI","startTime":"09:00","endTime":"10:15","name":"동아리 활동","box_2d":[134,125,217,375]},
+                  {"dayOfWeek":"MON","startTime":"09:00","endTime":"11:15","name":"틈이 경계 안","box_2d":[134,125,287,375]}]}"""
                 .formatted(hours);
 
         // when
         List<ClassDraft> out = service.parse(answer, png.toByteArray()).classes();
 
         // then
-        assertThat(out).containsExactly(new ClassDraft("FRI", "09:00", "11:30", "동아리 활동"));
+        // 둘째: 모델 아래 끝 11:15(y430) → 0.45시간 경계 y475가 다음 칸 안이라 틈(y450~455)이 경계 안에 있다
+        assertThat(out).containsExactly(
+                new ClassDraft("FRI", "09:00", "11:30", "동아리 활동"),
+                new ClassDraft("MON", "09:00", "11:30", "틈이 경계 안"));
     }
 
     @Test
