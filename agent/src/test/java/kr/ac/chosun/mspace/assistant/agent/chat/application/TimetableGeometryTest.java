@@ -177,6 +177,48 @@ class TimetableGeometryTest {
     }
 
     @Test
+    @DisplayName("모델 상자가 긴 칸보다 짧으면 칸 끝까지 따라가되, 같은 색 다음 칸과 6픽셀 틈이 있으면 거기서 멈춘다 (TS-22)")
+    void shortModelBoxFollowsBlockButStopsAtSmallGap() throws IOException {
+        // given: 한 시간 100픽셀, 8시 줄 y=100. 같은 색 9:00~11:30(y200~449), 6픽셀 틈, 11:36~13:00(y456~699)
+        int w = 400;
+        int h = 1500;
+        BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = img.createGraphics();
+        g.setColor(Color.WHITE);
+        g.fillRect(0, 0, w, h);
+        g.setColor(new Color(230, 230, 230));
+        for (int hour = 8; hour <= 21; hour++) {
+            g.drawLine(0, 100 + (hour - 8) * 100, w, 100 + (hour - 8) * 100);
+        }
+        g.setColor(new Color(130, 150, 180));
+        g.fillRect(50, 201, 100, 249);
+        g.fillRect(50, 456, 100, 244);
+        g.setColor(Color.WHITE);
+        g.fillRect(58, 212, 70, 14);   // 글자 자리(흰색)
+        g.dispose();
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(img, "png", png);
+        StringBuilder hours = new StringBuilder("[");
+        for (int hour = 8; hour <= 20; hour++) {
+            double y = (100 + (hour - 8) * 100 + 5) / 1500.0 * 1000;
+            hours.append(hour > 8 ? "," : "").append("{\"hour\":").append(hour).append(",\"box_2d\":[")
+                    .append(Math.round(y)).append(",10,").append(Math.round(y + 15)).append(",40]}");
+        }
+        hours.append("]");
+        // 모델이 첫 칸 아래 끝을 10:15(y325)로 짧게 적음. 0.45시간 경계(y370)까지 칸 색이 이어진다
+        String answer = """
+                {"hours":%s,"classes":[
+                  {"dayOfWeek":"FRI","startTime":"09:00","endTime":"10:15","name":"동아리 활동","box_2d":[134,125,217,375]}]}"""
+                .formatted(hours);
+
+        // when
+        List<ClassDraft> out = service.parse(answer, png.toByteArray()).classes();
+
+        // then
+        assertThat(out).containsExactly(new ClassDraft("FRI", "09:00", "11:30", "동아리 활동"));
+    }
+
+    @Test
     @DisplayName("가로줄이 없는 앱 + 눈금이 칸 가운데: 길이는 픽셀로, 전체 위치는 모델 시작 시각 중앙값으로 맞춘다 (TS-19)")
     void noGridLinesUsesModelStartsForOffset() throws IOException {
         // given: 줄 없는 다크 바탕, 8시 줄 y=40, 한 시간 40픽셀. 눈금 글자는 칸 가운데(정각 + 20픽셀)라 글자만 믿으면 30분 밀린다
