@@ -32,6 +32,7 @@ import kr.ac.chosun.mspace.assistant.mcp.schedule.application.ScheduleProperties
 import kr.ac.chosun.mspace.assistant.mcp.schedule.application.ScheduleRepository;
 import kr.ac.chosun.mspace.assistant.mcp.schedule.application.Timetable;
 import kr.ac.chosun.mspace.assistant.mcp.schedule.application.WeeklyClass;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -62,11 +63,25 @@ class LeaveBriefServiceTest {
                 new CampusProperties.CityBus("test-key", null, null, null, null, "6723", null, null, null));
     }
 
+    /** 테스트마다 만든 서비스의 스레드 풀을 끝나면 닫는다 */
+    static final List<LeaveBriefService> CREATED = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    @AfterEach
+    void closePools() {
+        CREATED.forEach(LeaveBriefService::destroy);
+        CREATED.clear();
+    }
+
     static LeaveBriefService service(Clock clock, BusArrivalPort bus, WeatherPort weather, ScheduleRepository schedules) {
         CampusProperties campus = campus();
         var props = new LeaveBriefProperties(Duration.ofMillis(300), null, null, 0);
-        return new LeaveBriefService(new CampusShuttle(campus, clock), bus, weather, campus, props,
-                new MySchedule(schedules, new ScheduleProperties(null, 30, 30, 0, 0, 0, null), clock), clock);
+        return track(new LeaveBriefService(new CampusShuttle(campus, clock), bus, weather, campus, props,
+                new MySchedule(schedules, new ScheduleProperties(null, 30, 30, 0, 0, 0, null), clock), clock));
+    }
+
+    static LeaveBriefService track(LeaveBriefService service) {
+        CREATED.add(service);
+        return service;
     }
 
     static LeaveBriefService service(Clock clock, BusArrivalPort bus, WeatherPort weather) {
@@ -248,6 +263,33 @@ class LeaveBriefServiceTest {
         assertThat(b.cityBus()).isNull();
         assertThat(b.weather()).isNull();
         assertThat(b.message()).isEqualTo("지금 안내할 셔틀·버스·날씨 정보가 없어요.");
+    }
+
+    @Test
+    @DisplayName("지금 시각 예보 칸이 없으면 그날 비 예보를 \"지금 비가 와요\"가 아니라 \"비 소식\"으로")
+    void noNowCode() {
+        // given: 지금 칸 없음(nowCode null), 그날 대표 비
+        var service = service(at(LocalTime.of(18, 40)), Optional::empty, () -> Optional.of(forecast(null, 61, 70)));
+
+        // when
+        LeaveBrief b = service.brief(ME, null, null);
+
+        // then
+        assertThat(b.weather()).isEqualTo(new LeaveBrief.Weather("RAIN", 70));
+        assertThat(b.message()).endsWith("비 소식이 있어요. 우산 챙기세요.").doesNotContain("지금 비가");
+    }
+
+    @Test
+    @DisplayName("수시 운행 시작 전(07:35)이면 \"07:40부터 5~10분 간격으로 와요\"")
+    void beforeFrequent() {
+        // given
+        var service = service(at(LocalTime.of(7, 35)), Optional::empty, Optional::empty);
+
+        // when
+        LeaveBrief b = service.brief(ME, null, null);
+
+        // then
+        assertThat(b.message()).isEqualTo("본관 순환 셔틀은 07:40부터 5~10분 간격으로 와요.");
     }
 
     static ScheduleRepository mondayClasses(String start, String end) {

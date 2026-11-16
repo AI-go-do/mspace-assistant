@@ -25,14 +25,24 @@ class LeaveBriefApiTest extends McpToolTestSupport {
     @Test
     @DisplayName("로그인 헤더가 없으면 401")
     void unauthorized() throws Exception {
-        assertThat(get("", Map.of()).statusCode()).isEqualTo(401);
+        // given
+        Map<String, String> noLogin = Map.of();
+
+        // when
+        HttpResponse<String> res = get("", noLogin);
+
+        // then
+        assertThat(res.statusCode()).isEqualTo(401);
     }
 
     @Test
     @DisplayName("주소에 +09:00을 그대로 넣어 +가 공백이 되어도 시각으로 읽고, 외부 실패는 null로 둔 채 200")
     void plusAsSpace() throws Exception {
-        // when: 내일 같은 미래 시각이라 시내버스는 부르지 않는다
-        HttpResponse<String> res = get("?at=2026-11-16T12:05:00+09:00&mode=leave", Map.of("X-User-Id", "student-api"));
+        // given: 인코딩하지 않은 +09:00 (서버에서 공백으로 읽힌다). 지금이 아닌 시각이라 시내버스는 부르지 않는다
+        String query = "?at=2026-11-16T12:05:00+09:00&mode=leave";
+
+        // when
+        HttpResponse<String> res = get(query, Map.of("X-User-Id", "student-api"));
 
         // then
         assertThat(res.statusCode()).isEqualTo(200);
@@ -44,7 +54,16 @@ class LeaveBriefApiTest extends McpToolTestSupport {
     @Test
     @DisplayName("시각·mode 형식이 틀리면 400 INVALID_REQUEST")
     void invalid() throws Exception {
-        assertThat(get("?at=tomorrow", Map.of("X-User-Id", "s")).body()).contains("INVALID_REQUEST");
-        assertThat(get("?mode=NIGHT", Map.of("X-User-Id", "s")).statusCode()).isEqualTo(400);
+        // given
+        Map<String, String> me = Map.of("X-User-Id", "s");
+
+        // when
+        HttpResponse<String> badAt = get("?at=tomorrow", me);
+        HttpResponse<String> badMode = get("?mode=NIGHT", me);
+
+        // then
+        assertThat(badAt.statusCode()).isEqualTo(400);
+        assertThat(badAt.body()).contains("INVALID_REQUEST");
+        assertThat(badMode.statusCode()).isEqualTo(400);
     }
 }

@@ -47,6 +47,7 @@ public class LeaveBriefService implements DisposableBean {
     static final String SHUTTLE_IN = "%s 셔틀은 %d분 뒤(%s)에 와요.";
     static final String SHUTTLE_NOW = "%s 셔틀이 지금(%s) 출발해요.";
     static final String SHUTTLE_FREQUENT = "%s 셔틀은 " + NextShuttle.FREQUENT_NOTE + ".";
+    static final String SHUTTLE_FREQUENT_FROM = "%s 셔틀은 %s부터 " + NextShuttle.FREQUENT_NOTE + ".";
     static final String MORNING_FIXED = "%s 첫 수업이면 늦어도 %s %s 셔틀을 타세요.";
     static final String MORNING_FREQUENT = "%s 첫 수업이면 %s 셔틀이 5~10분 간격으로 다니니 %s 전에 타세요.";
     static final String LAST_CLASS = "마지막 수업이 %s에 끝나요.";
@@ -158,14 +159,16 @@ public class LeaveBriefService implements DisposableBean {
                 ? submit("weather", weather::forecast) : CompletableFuture.completedFuture(Optional.empty());
         List<LeaveBrief.Bus> buses = await("citybus", busCall, deadline)
                 .map(list -> list.stream().map(b -> new LeaveBrief.Bus(b.line(), b.minutes())).toList()).orElse(null);
-        LeaveBrief.Weather w = await("weather", weatherCall, deadline)
-                .flatMap(f -> weather(f, when, realtime)).orElse(null);
+        Optional<Forecast> forecast = await("weather", weatherCall, deadline);
+        // "지금 비가 와요"는 지금 시각 예보 칸이 있을 때만. 없으면 그날 대표 날씨라 "비 소식이 있어요"로 말한다
+        boolean nowKnown = realtime && forecast.map(f -> f.nowCode() != null).orElse(false);
+        LeaveBrief.Weather w = forecast.flatMap(f -> weather(f, when, nowKnown)).orElse(null);
 
         if (shuttleSentence != null) {
             parts.add(shuttleSentence);
         }
         busSentence(buses).ifPresent(parts::add);
-        weatherSentence(w, realtime).ifPresent(parts::add);
+        weatherSentence(w, nowKnown).ifPresent(parts::add);
         String message = parts.isEmpty() ? NOTHING : String.join(" ", parts);
         return new LeaveBrief(m.name(), when.toOffsetDateTime().withNano(0), classAt, next, buses, w, message);
     }
@@ -212,9 +215,9 @@ public class LeaveBriefService implements DisposableBean {
     }
 
     /** 기준 날짜의 예보. 지금이면 그 시각 칸의 날씨, 아니면 그날 낮 대표 날씨로 강수를 정한다 */
-    private static Optional<LeaveBrief.Weather> weather(Forecast f, ZonedDateTime base, boolean realtime) {
+    private static Optional<LeaveBrief.Weather> weather(Forecast f, ZonedDateTime base, boolean nowKnown) {
         return f.days().stream().filter(d -> base.toLocalDate().equals(d.date())).findFirst().map(d -> {
-            Integer code = realtime && f.nowCode() != null ? f.nowCode() : d.code();
+            Integer code = nowKnown ? f.nowCode() : d.code();
             return new LeaveBrief.Weather(precip(code), d.rainChance());
         });
     }
@@ -237,6 +240,9 @@ public class LeaveBriefService implements DisposableBean {
         }
         if (s.nextAt() == null) {
             return SHUTTLE_FREQUENT.formatted(s.route());
+        }
+        if (s.note() != null) {
+            return SHUTTLE_FREQUENT_FROM.formatted(s.route(), s.nextAt());
         }
         return s.inMinutes() <= 0 ? SHUTTLE_NOW.formatted(s.route(), s.nextAt())
                 : SHUTTLE_IN.formatted(s.route(), s.inMinutes(), s.nextAt());
@@ -268,13 +274,13 @@ public class LeaveBriefService implements DisposableBean {
     }
 
     /** 맑거나 비 올 확률이 기준보다 낮으면 문장을 넣지 않는다 */
-    Optional<String> weatherSentence(LeaveBrief.Weather w, boolean realtime) {
+    Optional<String> weatherSentence(LeaveBrief.Weather w, boolean now) {
         if (w == null) {
             return Optional.empty();
         }
         return switch (w.precip()) {
-            case "RAIN" -> Optional.of(realtime ? RAIN_NOW : RAIN_LATER);
-            case "SNOW" -> Optional.of(realtime ? SNOW_NOW : SNOW_LATER);
+            case "RAIN" -> Optional.of(now ? RAIN_NOW : RAIN_LATER);
+            case "SNOW" -> Optional.of(now ? SNOW_NOW : SNOW_LATER);
             default -> w.pop() != null && w.pop() >= campus.weather().umbrellaPercent()
                     ? Optional.of(RAIN_CHANCE.formatted(w.pop())) : Optional.empty();
         };

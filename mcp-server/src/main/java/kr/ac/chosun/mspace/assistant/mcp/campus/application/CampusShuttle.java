@@ -85,9 +85,17 @@ public class CampusShuttle {
             Duration fixedWait = dep.map(d -> Duration.between(t, d)).orElse(null);
             Duration wait;
             NextShuttle candidate;
+            // 아직 시작 전인 수시 운행(07:39에 본 07:40~17:00)은 시작까지 기다림 + 수시 기다림으로 견준다
+            CampusProperties.Window upcoming = running == null ? r.windows().stream()
+                    .filter(w -> w.frequent() && w.from().isAfter(t)).findFirst().orElse(null) : null;
+            Duration upcomingWait = upcoming == null ? null : Duration.between(t, upcoming.from());
             if (frequent && (fixedWait == null || FREQUENT_WAIT.compareTo(fixedWait) < 0)) {
                 wait = FREQUENT_WAIT;
                 candidate = new NextShuttle(shortName(r.name()), null, null, NextShuttle.FREQUENT_NOTE);
+            } else if (upcomingWait != null && (fixedWait == null || upcomingWait.compareTo(fixedWait) < 0)) {
+                wait = upcomingWait;
+                candidate = new NextShuttle(shortName(r.name()), hhmm(upcoming.from()), (int) upcomingWait.toMinutes(),
+                        NextShuttle.FREQUENT_NOTE);
             } else if (fixedWait != null) {
                 wait = fixedWait;
                 candidate = new NextShuttle(shortName(r.name()), hhmm(dep.get()), (int) fixedWait.toMinutes(), null);
