@@ -139,4 +139,21 @@ class NextShuttleTest {
         assertThat(s).isEqualTo(new NextShuttle("본관 순환", "09:45", 44, null));
         assertThat(vacation.nextAt(MONDAY.atTime(8, 50)).orElseThrow().nextAt()).isEqualTo("08:50");
     }
+
+    @Test
+    @DisplayName("방학: 실제 설정에서는 본관만 남고 사회과학관·글로벌하우스는 빠진다 (11:00 → 본관 11:45)")
+    void vacationOnlyMainLoop() {
+        // given
+        CampusProperties school = SchoolTimetable.props();
+        var shuttle = new CampusProperties.Shuttle(school.shuttle().basis(), CampusProperties.Season.VACATION,
+                school.shuttle().holidays(), school.shuttle().routes());
+        var vacation = new CampusShuttle(new CampusProperties(null, shuttle, null), Clock.systemUTC());
+
+        // when
+        ShuttleTimes times = vacation.next(MONDAY, LocalTime.of(11, 0));
+
+        // then
+        assertThat(times.routes()).extracting(ShuttleTimes.RouteTimes::name).containsExactly("본관 순환 버스");
+        assertThat(vacation.nextAt(MONDAY.atTime(11, 0))).contains(new NextShuttle("본관 순환", "11:45", 45, null));
+    }
 }
