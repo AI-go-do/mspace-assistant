@@ -6,8 +6,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.ConcurrentHashMap;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.BusArrivalPort;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.BusArrivals;
 import kr.ac.chosun.mspace.assistant.mcp.campus.application.CampusProperties;
@@ -22,10 +23,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 광주 버스정보 공공 API (공공데이터포털 15157923, 무료). 학교 정류장 번호만 보내고 학생 정보는 보내지 않는다.
- * 실제 응답(11/15 dev에서 키로 확인)은 목록을 한 겹 더 싼다: 도착은 {@code ARRIVE_LIST.ITEM[]}, 정류소는 {@code STATION_LIST.ITEM[]}.
- * 예전 광주 BIS 모양({@code BUSSTOP_LIST[]}, ITEM 없음)도 같이 읽는다. 항목 필드(LINE_NAME·REMAIN_MIN·REMAIN_STOP, ARS_ID·BUSSTOP_ID)는
- * 예전 모양을 따랐다. 모양이 다르면 지어내지 않고 실패로 돌려준다.
+ * 광주 버스정보 공공 API (공공데이터포털 15157923, 무료). 설정에 적힌 정류소 ID만 보내고 학생 정보는 보내지 않는다.
+ * 실제 응답(11/15 dev에서 키로 확인)은 목록을 한 겹 더 싼다: 도착은 {@code ARRIVE_LIST.ITEM[]}.
+ * 예전 광주 BIS 모양({@code BUSSTOP_LIST[]}, ITEM 없음)도 같이 읽는다. 항목 필드 LINE_NAME은 11/16 dev 응답으로 확인했고
+ * REMAIN_MIN·REMAIN_STOP은 예전 모양을 따랐다. 모양이 다르면 지어내지 않고 실패로 돌려준다.
  */
 @Component
 class GwangjuBusClient implements BusArrivalPort {
@@ -39,8 +40,8 @@ class GwangjuBusClient implements BusArrivalPort {
     private final JsonMapper json;
     private final CampusProperties.CityBus props;
     private final Clock clock;
-    private volatile String busstopId;
-    private final AtomicReference<Cached> cached = new AtomicReference<>();
+    /** 정류소 ID별 마지막 결과 */
+    private final Map<String, Cached> cached = new ConcurrentHashMap<>();
 
     GwangjuBusClient(CampusProperties props, JsonMapper json, Clock clock) {
         this.props = props.cityBus();
@@ -50,7 +51,6 @@ class GwangjuBusClient implements BusArrivalPort {
         this.rest = RestClient.builder().baseUrl(this.props.baseUrl()).requestFactory(factory).build();
         this.json = json;
         this.clock = clock;
-        this.busstopId = this.props.busstopId().isBlank() ? null : this.props.busstopId();
     }
 
     /** buses가 null이면 실패를 기억한 것이다: 실패도 cache 동안 다시 부르지 않아 API 장애 때 호출이 몰리지 않게 한다 */
@@ -61,22 +61,25 @@ class GwangjuBusClient implements BusArrivalPort {
     }
 
     @Override
-    public Optional<List<BusArrivals.Bus>> arrivals() {
-        if (!props.connected()) {
+    public Optional<List<BusArrivals.Bus>> arrivals(String busstopId) {
+        if (!props.connected() || busstopId == null || busstopId.isBlank()) {
             return Optional.empty();
         }
-        Cached c = cached.get();
+        Cached c = cached.get(busstopId);
         if (fresh(c, clock.instant())) {
             return c.result();
         }
-        // 캐시가 끝난 순간 학생 여럿이 물어도 API는 한 번만 부른다: 한 요청만 갱신하고 나머지는 기다렸다 새 값을 쓴다
+        // 캐시가 끝난 순간 학생 여럿이 물어도 API는 한 번만 부른다: 한 요청만 갱신하고 나머지는 기다렸다 새 값을 쓴다.
+        // 정류소가 몇 곳뿐이고 한 번에 3초 안이라 하나의 잠금으로 충분하다
         synchronized (this) {
-            c = cached.get();
+            c = cached.get(busstopId);
             Instant now = clock.instant();
             if (fresh(c, now)) {
                 return c.result();
             }
-            return refresh(now);
+            Optional<List<BusArrivals.Bus>> result = call(busstopId);
+            cached.put(busstopId, new Cached(now, result.orElse(null)));
+            return result;
         }
     }
 
@@ -84,21 +87,11 @@ class GwangjuBusClient implements BusArrivalPort {
         return c != null && c.at().plus(props.cache()).isAfter(now);
     }
 
-    private Optional<List<BusArrivals.Bus>> refresh(Instant now) {
-        Optional<List<BusArrivals.Bus>> result = call();
-        cached.set(new Cached(now, result.orElse(null)));
-        return result;
-    }
-
-    private Optional<List<BusArrivals.Bus>> call() {
+    private Optional<List<BusArrivals.Bus>> call(String busstopId) {
         long started = System.nanoTime();
         boolean ok = false;
         try {
-            String id = busstopId();
-            if (id == null) {
-                return Optional.empty();
-            }
-            Optional<List<BusArrivals.Bus>> parsed = parseArrivals(get(props.arrivePath(), "BUSSTOP_ID", id));
+            Optional<List<BusArrivals.Bus>> parsed = parseArrivals(get(props.arrivePath(), busstopId));
             ok = parsed.isPresent();
             return parsed;
         } catch (RestClientException e) {
@@ -109,42 +102,10 @@ class GwangjuBusClient implements BusArrivalPort {
         }
     }
 
-    /** 표지판 번호(ARS)와 API의 정류소 ID는 다른 체계라, ID를 안 정했으면 정류소 정보에서 한 번 찾아 기억한다 */
-    private String busstopId() {
-        String id = busstopId;
-        if (id != null) {
-            return id;
-        }
-        id = findBusstopId(get(props.stationPath(), null, null), props.arsId());
-        if (id == null) {
-            log.warn("citybus 정류소 ID를 찾지 못함");
-        }
-        busstopId = id;
-        return id;
-    }
-
-    private String get(String path, String param, String value) {
-        return rest.get().uri(b -> {
-            // 키를 URI 변수로 넘겨야 +·/·=가 엄격히 인코딩된다 (그대로 붙이면 +가 공백으로 읽혀 인증 실패)
-            b.path(path).queryParam("serviceKey", "{serviceKey}").queryParam("resultType", "json");
-            if (param != null) {
-                b.queryParam(param, value);
-            }
-            return b.build(props.serviceKey());
-        }).retrieve().body(String.class);
-    }
-
-    String findBusstopId(String body, String arsId) {
-        try {
-            for (JsonNode s : list(body, "STATION_LIST")) {
-                if (arsId.equals(text(s, "ARS_ID"))) {
-                    return text(s, "BUSSTOP_ID");
-                }
-            }
-        } catch (JacksonException e) {
-            log.warn("citybus 정류소 응답 해석 실패 cause={}", e.getClass().getSimpleName());
-        }
-        return null;
+    private String get(String path, String busstopId) {
+        // 키를 URI 변수로 넘겨야 +·/·=가 엄격히 인코딩된다 (그대로 붙이면 +가 공백으로 읽혀 인증 실패)
+        return rest.get().uri(b -> b.path(path).queryParam("serviceKey", "{serviceKey}").queryParam("resultType", "json")
+                .queryParam("BUSSTOP_ID", busstopId).build(props.serviceKey())).retrieve().body(String.class);
     }
 
     Optional<List<BusArrivals.Bus>> parseArrivals(String body) {

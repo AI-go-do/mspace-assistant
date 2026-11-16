@@ -24,7 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 class GwangjuBusClientTest {
 
     final GwangjuBusClient client = new GwangjuBusClient(
-            new CampusProperties(null, null, new CampusProperties.CityBus("", null, null, null, null, null, null, null, null)),
+            new CampusProperties(null, null, new CampusProperties.CityBus("", null, null, null, null, null)),
             JsonMapper.builder().build(), Clock.systemUTC());
 
     @Test
@@ -82,14 +82,30 @@ class GwangjuBusClientTest {
     }
 
     @Test
-    @DisplayName("정류소 목록 STATION_LIST.ITEM[]에서 표지판 번호로 API 정류소 ID를 찾는다")
-    void stationListWrappedInItem() {
-        // given: 한 겹 더 싼 정류소 목록
-        String body = "{\"STATION_LIST\":{\"ITEM\":[{\"ARS_ID\":\"1181\",\"BUSSTOP_ID\":\"6722\"},"
-                + "{\"ARS_ID\":\"1177\",\"BUSSTOP_ID\":6723}]}}";
-        // when / then
-        assertThat(client.findBusstopId(body, "1177")).isEqualTo("6723");
-        assertThat(client.findBusstopId(body, "9999")).isNull();
+    @DisplayName("방향(정류소 ID)마다 따로 기억한다: 두 방향을 물으면 API를 두 번, 같은 방향을 다시 물으면 다시 부르지 않는다")
+    void cachePerStop() throws Exception {
+        // given: 정류소 ID를 기록하는 가짜 API
+        List<String> ids = java.util.Collections.synchronizedList(new ArrayList<>());
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/arriveInfo", ex -> {
+            ids.add(ex.getRequestURI().getQuery().replaceAll(".*BUSSTOP_ID=([^&]*).*", "$1"));
+            byte[] out = "{\"ROW_COUNT\":0}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        server.start();
+        try {
+            var c = client("test-key", server, Duration.ofSeconds(30));
+            // when
+            c.arrivals("1234");
+            c.arrivals("4273");
+            c.arrivals("1234");
+            // then
+            assertThat(ids).containsExactly("1234", "4273");
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test
@@ -122,18 +138,23 @@ class GwangjuBusClientTest {
         });
         server.start();
         try {
-            var c = new GwangjuBusClient(
-                    new CampusProperties(null, null, new CampusProperties.CityBus("a+b/c==",
-                            "http://127.0.0.1:" + server.getAddress().getPort(), null, null, null, "2873", null,
-                            Duration.ofSeconds(3), Duration.ofSeconds(30))),
-                    JsonMapper.builder().build(), Clock.systemUTC());
+            var c = client("a+b/c==", server, Duration.ofSeconds(30));
             // when
-            c.arrivals();
+            c.arrivals("2873");
             // then
             assertThat(query.get()).contains("serviceKey=a%2Bb%2Fc%3D%3D");
         } finally {
             server.stop(0);
         }
+    }
+
+    /** 가짜 서버를 부르는 클라이언트 (정류장 하나) */
+    private static GwangjuBusClient client(String key, HttpServer server, Duration cache) {
+        var stop = new CampusProperties.Stop("조선대공과대학", List.of(), List.of(new CampusProperties.Side("2873", "1148", "조선대")));
+        return new GwangjuBusClient(
+                new CampusProperties(null, null, new CampusProperties.CityBus(key,
+                        "http://127.0.0.1:" + server.getAddress().getPort(), null, List.of(stop), Duration.ofSeconds(3), cache)),
+                JsonMapper.builder().build(), Clock.systemUTC());
     }
 
     /** 가짜 도착 API를 띄우고 8명이 동시에 물은 뒤 서버가 받은 호출 수를 돌려준다 */
@@ -149,11 +170,7 @@ class GwangjuBusClientTest {
         });
         server.start();
         try (var pool = Executors.newFixedThreadPool(8)) {
-            var c = new GwangjuBusClient(
-                    new CampusProperties(null, null, new CampusProperties.CityBus("test-key",
-                            "http://127.0.0.1:" + server.getAddress().getPort(), null, null, null, "2873", null,
-                            Duration.ofSeconds(3), Duration.ofSeconds(30))),
-                    JsonMapper.builder().build(), Clock.systemUTC());
+            var c = client("test-key", server, Duration.ofSeconds(30));
             CountDownLatch start = new CountDownLatch(1);
             List<CompletableFuture<Optional<List<BusArrivals.Bus>>>> calls = new ArrayList<>();
             for (int i = 0; i < 8; i++) {
@@ -163,7 +180,7 @@ class GwangjuBusClientTest {
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                     }
-                    return c.arrivals();
+                    return c.arrivals("2873");
                 }, pool));
             }
             start.countDown();

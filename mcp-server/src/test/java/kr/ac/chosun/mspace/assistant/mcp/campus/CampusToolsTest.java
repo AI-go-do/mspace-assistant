@@ -152,7 +152,7 @@ class CampusToolsTest extends McpToolTestSupport {
     }
 
     @Test
-    @DisplayName("시내버스: 정류소 ID로 도착 정보를 받아 남은 분 순으로. 키는 보내고 학생 헤더는 보내지 않는다")
+    @DisplayName("시내버스: 학생이 말한 타는 곳(\"공대 앞\")으로 정류장을 골라 방향별 도착을 남은 분 순으로. 키는 보내고 학생 헤더·말은 보내지 않는다")
     void cityBus() {
         // given
         core.stubFor(get(urlPathEqualTo("/arriveInfo")).willReturn(okJson("""
@@ -161,14 +161,28 @@ class CampusToolsTest extends McpToolTestSupport {
                  {"LINE_NAME":"419","REMAIN_MIN":"3","REMAIN_STOP":"1"}]}""")));
 
         // when
+        CallToolResult result = call(USER, "city_bus_arrival", Map.of("stop", "공대 앞"));
+
+        // then
+        assertThat(result.isError()).isFalse();
+        assertThat(text(result)).contains("\"stop\":\"조선대공과대학\"", "\"toward\":\"조선대\"", "\"arsId\":\"1148\"",
+                "\"line\":\"419\",\"minutes\":3,\"stops\":1", "광주 버스정보 기준");
+        assertThat(text(result).indexOf("\"419\"")).isLessThan(text(result).indexOf("\"57\""));
+        core.verify(getRequestedFor(urlPathEqualTo("/arriveInfo")).withQueryParam("BUSSTOP_ID", equalTo("2873"))
+                .withQueryParam("serviceKey", equalTo("test-key")).withoutHeader("Authorization"));
+        assertThat(core.getAllServeEvents()).noneMatch(e -> e.getRequest().getUrl().contains("%EA%B3%B5%EB%8C%80"));
+    }
+
+    @Test
+    @DisplayName("시내버스: 타는 곳을 말하지 않으면 API를 부르지 않고 \"어디서 타세요?\"(STOP_REQUIRED)")
+    void cityBusAsksStop() {
+        // when
         CallToolResult result = call(USER, "city_bus_arrival", Map.of());
 
         // then
         assertThat(result.isError()).isFalse();
-        assertThat(text(result)).contains("\"arsId\":\"1177\"", "\"line\":\"419\",\"minutes\":3,\"stops\":1", "광주 버스정보 기준");
-        assertThat(text(result).indexOf("\"419\"")).isLessThan(text(result).indexOf("\"57\""));
-        core.verify(getRequestedFor(urlPathEqualTo("/arriveInfo")).withQueryParam("BUSSTOP_ID", equalTo("2873"))
-                .withQueryParam("serviceKey", equalTo("test-key")).withoutHeader("Authorization"));
+        assertThat(text(result)).contains("STOP_REQUIRED", "어디서 타세요?");
+        core.verify(0, anyRequestedFor(anyUrl()));
     }
 
     @Test
@@ -178,11 +192,11 @@ class CampusToolsTest extends McpToolTestSupport {
         core.stubFor(get(urlPathEqualTo("/arriveInfo")).willReturn(serverError()));
 
         // when
-        CallToolResult result = call(USER, "city_bus_arrival", Map.of());
+        CallToolResult result = call(USER, "city_bus_arrival", Map.of("stop", "공과대학"));
 
         // then
         assertThat(result.isError()).isFalse();
-        assertThat(text(result)).contains("BUS_UNAVAILABLE", "1177").doesNotContain("\"minutes\"");
+        assertThat(text(result)).contains("BUS_UNAVAILABLE", "1148").doesNotContain("\"minutes\"");
     }
 
     @Test
