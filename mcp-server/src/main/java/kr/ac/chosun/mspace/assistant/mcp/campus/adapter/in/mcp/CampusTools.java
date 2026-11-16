@@ -77,7 +77,7 @@ class CampusTools {
             description = """
                     학교 근처 시내버스 정류장에 곧 오는 버스를 방향별로 돌려준다. "시내버스 언제 와?", "집 가는 버스",
                     "공대 앞에서 03번 몇 분 남았어?"처럼 시내버스를 물을 때 쓴다. 교내 셔틀은 campus_shuttle로 본다.
-                    stop에는 학생이 말한 타는 곳을 그대로 넣는다(예: "해오름관", "정문", "공대"). 말하지 않았으면 비우고 부른다.
+                    stop에는 학생이 말한 타는 곳만 넣는다(예: "해오름관", "정문", "공대"). "공대 방향"처럼 가는 쪽을 말한 부분은 넣지 않는다. 말하지 않았으면 비우고 부른다.
                     code가 STOP_REQUIRED면 note("어디서 타세요?")를 그대로 묻고, 정류장 목록을 늘어놓지 않는다.
                     code가 UNKNOWN_STOP이면 note를 그대로 전한다.
                     directions마다 toward(그 방향 다음 정류장)와 buses(line 노선, minutes 남은 분, stops 남은 정류장 수)가 있다.
@@ -87,7 +87,7 @@ class CampusTools {
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = false))
     BusArrivals cityBusArrival(
             McpSyncRequestContext context,
-            @McpToolParam(description = "학생이 말한 타는 곳, 말 그대로 (예: 해오름관, 정문, 공대 앞). 모르면 비운다", required = false) String stop) {
+            @McpToolParam(description = "학생이 말한 타는 곳만 (예: 해오름관, 정문, 공대 앞). 가는 방향은 넣지 않는다. 모르면 비운다", required = false) String stop) {
         Credentials.require(context);
         return cityBus.now(stop);
     }

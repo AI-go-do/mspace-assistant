@@ -332,7 +332,7 @@ final class TimetableGeometry {
         // 옅은 칸은 바탕·회색 선과 색 거리가 가까워, 허용 거리를 칸과 바탕 거리의 절반으로 줄인다(12~30)
         double tolerance = Math.clamp(distance(found, background) / 2, 12, COLOR_TOLERANCE);
         int[] color = {found[0], found[1], found[2], (int) Math.round(tolerance)};
-        // 모델 상자가 30분 가까이 어긋나도 찾게 위아래로 0.45시간 더 본다. 그보다 멀면 다른 칸일 수 있어 보지 않는다
+        // 모델 상자가 30분 가까이 어긋나도 찾게 위아래로 0.45시간 더 본다. 그 경계에서도 칸 색이 이어지면 reach가 끝까지 따라간다
         int margin = (int) Math.round(0.45 * cal.slope());
         int maxGap = (int) Math.round(0.4 * cal.slope());
         int top = Math.max(0, y0 - margin);
@@ -340,15 +340,16 @@ final class TimetableGeometry {
         int mid = (y0 + y1) / 2;
         List<Integer> tops = new ArrayList<>();
         List<Integer> bottoms = new ArrayList<>();
-        Columns inner = new Columns(x0 + w / 10, x1 - w / 10);
+        int left = leftEdge(x0 + w / 6, Math.max(0, x0 - w / 2), y0, y1, color);
+        Columns inner = new Columns(x0 + w / 10, x1 - w / 10, left + 1, left + Math.max(2, w / 10));
         for (int i = 1; i <= 5; i++) {
             int x = x0 + w * i / 6;
             int seed = seed(x, mid, y0, y1, color);
             if (seed < 0) {
                 continue;
             }
-            tops.add(extend(x, seed, -1, top, maxGap, color, inner));
-            bottoms.add(extend(x, seed, +1, bottom, maxGap, color, inner));
+            tops.add(reach(x, seed, -1, top, maxGap, color, inner));
+            bottoms.add(reach(x, seed, +1, bottom, maxGap, color, inner));
         }
         if (tops.size() < 3) {
             return Optional.empty();
@@ -406,18 +407,32 @@ final class TimetableGeometry {
     }
 
     /**
+     * 먼저 모델 상자 ± 0.45시간 안에서 끝을 찾고, 그 경계까지 칸 색이 이어져 있으면(모델 상자가 칸보다 짧게 잡힘) 그림 끝까지 더 따라간다 (TS-20).
+     * 3시간짜리 칸에서 모델이 아래 끝을 1시간 넘게 짧게 적으면 14:00~17:00이 14:00~15:45로 잘렸다.
+     * 칸 사이 틈은 엄하게 본다: 칸 색이 거의 없는 줄이 2줄만 이어진 뒤 다시 꽉 찬 줄이 나와도 다른 칸으로 보고 멈춘다
+     * (같은 색 칸 사이 4~9픽셀 틈을 글자로 보고 합치지 않게. 틈이 0.45시간 경계 안에 있어도 같다). 글자 줄은 칸 너비를 다 덮지 않아 걸리지 않는다
+     */
+    private int reach(int x, int from, int dir, int limit, int maxGap, int[] color, Columns inner) {
+        int end = extend(x, from, dir, limit, maxGap, color, inner, true);
+        if (Math.abs(end - limit) > 1) {
+            return end;
+        }
+        return extend(x, end, dir, dir < 0 ? 0 : height - 1, maxGap, color, inner, true);
+    }
+
+    /**
      * 같은 색이 끊겨도 maxGap까지는 글자로 보고 이어 본다. 다만 칸 너비 전체가 꽉 찬 줄 바로 다음에 칸 색이 거의 없는 얇은 줄(3픽셀 이하)이 오고
      * 다시 꽉 찬 줄이 나오면 글자가 아니라 칸 사이 경계선이라 거기서 멈춘다. 글자 줄은 10픽셀 안팎이라 이 조건에 안 걸린다.
      * 같은 색 수업 두 개가 위아래로 붙어도 하나로 합치지 않게.
      */
-    private int extend(int x, int from, int dir, int limit, int maxGap, int[] color, Columns inner) {
+    private int extend(int x, int from, int dir, int limit, int maxGap, int[] color, Columns inner, boolean strict) {
         int xa = inner.from();
         int xb = inner.to();
         int last = from;
         for (int y = from + dir; dir < 0 ? y >= limit : y <= limit; y += dir) {
             if (same(x, y, color)) {
                 last = y;
-            } else if (Math.abs(y - last) > maxGap || separator(y, dir, xa, xb, color) || gap(y, dir, xa, xb, color, maxGap)) {
+            } else if (Math.abs(y - last) > maxGap || separator(y, dir, xa, xb, color) || gap(y, dir, xa, xb, color, maxGap, strict ? 2 : 0) && (!strict || edgeEmpty(y, color, inner))) {
                 break;
             }
         }
@@ -425,7 +440,35 @@ final class TimetableGeometry {
     }
 
     /** 칸 안쪽 가로 범위(양옆 10%를 뺀 열) */
-    private record Columns(int from, int to) {
+    private record Columns(int from, int to, int edgeFrom, int edgeTo) {
+    }
+
+    /**
+     * 칸의 실제 왼쪽 끝(모델 상자가 칸보다 안쪽이어도). 상자 높이에서 일곱 줄을 골라 x에서 왼쪽으로 칸 색이 이어지는 끝을 재고 가장 왼쪽 값을 쓴다.
+     * 글자에 걸린 줄은 일찍 멈추므로 가장 왼쪽이 칸 끝이다. 못 찾으면 상자 왼쪽
+     */
+    private int leftEdge(int x, int minX, int y0, int y1, int[] color) {
+        int best = Integer.MAX_VALUE;
+        for (int k = 1; k <= 7; k++) {
+            int y = y0 + (y1 - y0) * k / 8;
+            if (y < 0 || y >= height || !same(x, y, color)) {
+                continue;
+            }
+            int xx = x;
+            while (xx - 1 >= minX && same(xx - 1, y, color)) {
+                xx--;
+            }
+            best = Math.min(best, xx);
+        }
+        return best == Integer.MAX_VALUE ? x - (x - minX) / 3 : best;
+    }
+
+    /**
+     * 엄한 틈 판정의 추가 근거: 틈 첫 줄에서 칸의 실제 왼쪽 가장자리(leftEdge부터 너비 10%)에도 칸 색이 거의 없어야 칸 사이 틈이다.
+     * 칸 안의 굵은 흰 글자는 왼쪽 여백이 칸 색이라 여기서 걸러진다
+     */
+    private boolean edgeEmpty(int y, int[] color, Columns inner) {
+        return coverage(y, inner.edgeFrom(), inner.edgeTo(), color) < 0.1;
     }
 
     private boolean separator(int y, int dir, int xa, int xb, int[] color) {
@@ -446,10 +489,10 @@ final class TimetableGeometry {
 
     /**
      * 칸 너비 전체에 칸 색이 거의 없는 줄이 한 시간의 10%(최소 3줄) 넘게 이어진 뒤 다시 꽉 찬 줄이 나오면 칸 사이 틈(10분 쉬는 시간 등)이다.
-     * 굵은 흰 글자도 한두 줄은 거의 비어 보일 수 있어, 짧게 빈 줄은 글자로 본다
+     * 굵은 흰 글자도 한두 줄은 거의 비어 보일 수 있어, 짧게 빈 줄은 글자로 본다. minRows가 0보다 크면 그 줄 수만 비어도 틈으로 본다(reach)
      */
-    private boolean gap(int y, int dir, int xa, int xb, int[] color, int maxGap) {
-        int need = Math.max(3, (int) Math.round(maxGap / 4.0));
+    private boolean gap(int y, int dir, int xa, int xb, int[] color, int maxGap, int minRows) {
+        int need = minRows > 0 ? minRows : Math.max(3, (int) Math.round(maxGap / 4.0));
         int n = 0;
         int yy = y;
         while (yy >= 0 && yy < height && n <= maxGap && coverage(yy, xa, xb, color) < 0.1) {
