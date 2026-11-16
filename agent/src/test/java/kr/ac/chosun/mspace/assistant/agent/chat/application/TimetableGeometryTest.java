@@ -215,7 +215,8 @@ class TimetableGeometryTest {
                 {"hours":%s,"classes":[
                   {"dayOfWeek":"FRI","startTime":"09:00","endTime":"10:15","name":"동아리 활동","box_2d":[134,125,217,375]},
                   {"dayOfWeek":"MON","startTime":"09:00","endTime":"11:15","name":"틈이 경계 안","box_2d":[134,125,287,375]},
-                  {"dayOfWeek":"WED","startTime":"09:00","endTime":"10:15","name":"굵은 글자","box_2d":[134,625,217,875]}]}"""
+                  {"dayOfWeek":"WED","startTime":"09:00","endTime":"10:15","name":"굵은 글자","box_2d":[134,625,217,875]},
+                  {"dayOfWeek":"WED","startTime":"09:00","endTime":"10:15","name":"굵은 글자 안쪽 상자","box_2d":[134,675,217,825]}]}"""
                 .formatted(hours);
 
         // when
@@ -226,7 +227,8 @@ class TimetableGeometryTest {
         assertThat(out).containsExactly(
                 new ClassDraft("FRI", "09:00", "11:30", "동아리 활동"),
                 new ClassDraft("MON", "09:00", "11:30", "틈이 경계 안"),
-                new ClassDraft("WED", "09:00", "11:30", "굵은 글자"));
+                new ClassDraft("WED", "09:00", "11:30", "굵은 글자"),
+                new ClassDraft("WED", "09:00", "11:30", "굵은 글자 안쪽 상자"));
     }
 
     @Test

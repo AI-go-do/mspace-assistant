@@ -340,7 +340,8 @@ final class TimetableGeometry {
         int mid = (y0 + y1) / 2;
         List<Integer> tops = new ArrayList<>();
         List<Integer> bottoms = new ArrayList<>();
-        Columns inner = new Columns(x0 + w / 10, x1 - w / 10, x0 + 1, x0 + Math.max(2, w / 10));
+        int left = leftEdge(x0 + w / 6, Math.max(0, x0 - w / 2), y0, y1, color);
+        Columns inner = new Columns(x0 + w / 10, x1 - w / 10, left + 1, left + Math.max(2, w / 10));
         for (int i = 1; i <= 5; i++) {
             int x = x0 + w * i / 6;
             int seed = seed(x, mid, y0, y1, color);
@@ -443,7 +444,27 @@ final class TimetableGeometry {
     }
 
     /**
-     * 엄한 틈 판정의 추가 근거: 틈 첫 줄에서 칸 왼쪽 가장자리(너비 10%)에도 칸 색이 거의 없어야 칸 사이 틈이다.
+     * 칸의 실제 왼쪽 끝(모델 상자가 칸보다 안쪽이어도). 상자 높이에서 일곱 줄을 골라 x에서 왼쪽으로 칸 색이 이어지는 끝을 재고 가장 왼쪽 값을 쓴다.
+     * 글자에 걸린 줄은 일찍 멈추므로 가장 왼쪽이 칸 끝이다. 못 찾으면 상자 왼쪽
+     */
+    private int leftEdge(int x, int minX, int y0, int y1, int[] color) {
+        int best = Integer.MAX_VALUE;
+        for (int k = 1; k <= 7; k++) {
+            int y = y0 + (y1 - y0) * k / 8;
+            if (y < 0 || y >= height || !same(x, y, color)) {
+                continue;
+            }
+            int xx = x;
+            while (xx - 1 >= minX && same(xx - 1, y, color)) {
+                xx--;
+            }
+            best = Math.min(best, xx);
+        }
+        return best == Integer.MAX_VALUE ? x - (x - minX) / 3 : best;
+    }
+
+    /**
+     * 엄한 틈 판정의 추가 근거: 틈 첫 줄에서 칸의 실제 왼쪽 가장자리(leftEdge부터 너비 10%)에도 칸 색이 거의 없어야 칸 사이 틈이다.
      * 칸 안의 굵은 흰 글자는 왼쪽 여백이 칸 색이라 여기서 걸러진다
      */
     private boolean edgeEmpty(int y, int[] color, Columns inner) {
