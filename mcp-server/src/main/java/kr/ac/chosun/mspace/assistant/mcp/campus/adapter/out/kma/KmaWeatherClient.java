@@ -162,8 +162,12 @@ class KmaWeatherClient implements WeatherPort {
             if (days.isEmpty()) {
                 return Optional.empty();
             }
-            Hour now = nowHour(byDay.get(today), nowSeoul.getHour());
-            return Optional.of(new Forecast(now == null ? null : now.number("TMP"), now == null ? null : code(now),
+            // 기온은 가까운 칸으로 채워도 되지만, 날씨 코드는 지금 시각 칸이 있을 때만 (02시 발표는 03시부터라
+            // 02시대에 03시 비를 "지금 비"로 말하지 않게)
+            TreeMap<Integer, Hour> todayHours = byDay.get(today);
+            Hour near = nowHour(todayHours, nowSeoul.getHour());
+            Hour exact = todayHours == null ? null : todayHours.get(nowSeoul.getHour());
+            return Optional.of(new Forecast(near == null ? null : near.number("TMP"), exact == null ? null : code(exact),
                     List.copyOf(days)));
         } catch (JacksonException | DateTimeParseException | NumberFormatException | IndexOutOfBoundsException e) {
             log.warn("weather(kma) 응답 해석 실패 cause={}", e.getClass().getSimpleName());

@@ -21,7 +21,7 @@ public record CampusProperties(Weather weather, Shuttle shuttle, CityBus cityBus
 
     public CampusProperties {
         weather = weather == null ? new Weather(true, null, null, null, null, 0, 0, null, null, 0, null) : weather;
-        shuttle = shuttle == null ? new Shuttle(null, null, List.of()) : shuttle;
+        shuttle = shuttle == null ? new Shuttle(null, null, List.of(), List.of()) : shuttle;
         cityBus = cityBus == null ? new CityBus(null, null, null, null, null, null) : cityBus;
     }
 
@@ -212,16 +212,22 @@ public record CampusProperties(Weather weather, Shuttle shuttle, CityBus cityBus
 
     /**
      * @param basis  답에 꼭 붙이는 한 줄 (시간표 기준이라 늦거나 빠를 수 있다)
-     * @param season 지금 학기 중인지 방학 중인지. 노선의 season과 맞는 것만 쓴다. 비면 학기 중
-     * @param routes 노선별 시간표. 비어 있으면 도구가 "시간표가 아직 없어요"로 답한다 (지어내지 않게)
+     * @param season   지금 학기 중인지 방학 중인지. 노선의 season과 맞는 것만 쓴다. 비면 학기 중
+     * @param holidays 공휴일 (YYYY-MM-DD). 학교 공지: 공휴일에는 전 노선 운행하지 않는다. 요일과 달리 해마다 바뀌어 설정값으로 둔다
+     * @param routes   노선별 시간표. 비어 있으면 도구가 "시간표가 아직 없어요"로 답한다 (지어내지 않게)
      */
-    public record Shuttle(String basis, Season season, List<Route> routes) {
+    public record Shuttle(String basis, Season season, List<java.time.LocalDate> holidays, List<Route> routes) {
 
         public Shuttle {
             basis = basis == null || basis.isBlank()
                     ? "학교가 정한 시간표 기준이에요. 실시간 위치가 아니라 조금 늦거나 빠를 수 있어요." : basis;
             season = season == null ? Season.SEMESTER : season;
+            holidays = holidays == null ? List.of() : List.copyOf(holidays);
             routes = routes == null ? List.of() : List.copyOf(routes);
+        }
+
+        public boolean holiday(java.time.LocalDate day) {
+            return holidays.contains(day);
         }
     }
 
@@ -278,6 +284,14 @@ public record CampusProperties(Weather weather, Shuttle shuttle, CityBus cityBus
             if (every != null && (every.isZero() || every.isNegative() || every.compareTo(Duration.ofDays(1)) >= 0)) {
                 throw new IllegalArgumentException("셔틀 배차 간격은 0보다 크고 하루보다 짧아야 해요: " + every);
             }
+        }
+
+        /**
+         * 정확한 시각 없이 자주 다니는 시간대("수시 운행(5~10분 간격)")인지. 같은 시각 없는 시간대라도 "본관 버스 이용",
+         * "저녁 시간" 같은 안내는 차가 오는 게 아니라서 아니다. 공지 문구를 그대로 note에 두기 때문에 글자로 가른다
+         */
+        public boolean frequent() {
+            return every == null && note != null && note.contains("수시");
         }
 
         /** 간격 운행이면 from, from+every, … ≤ to. 아니면 빈 목록 */
