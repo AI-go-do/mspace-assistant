@@ -60,14 +60,14 @@ class LeaveBriefRelayTest {
     }
 
     @Test
-    @DisplayName("at(+09:00 포함)·mode를 인코딩해 그대로 넘기고, 다른 쿼리는 버리고, 답은 캐시하지 않게")
+    @DisplayName("at(+09:00 포함)·mode·stop을 인코딩해 그대로 넘기고, 다른 쿼리는 버리고, 답은 캐시하지 않게")
     void relays() throws Exception {
         // given
         mcpServer.stubFor(get(urlPathEqualTo("/api/campus/leave-brief"))
                 .willReturn(okJson("{\"mode\":\"LEAVE\",\"message\":\"본관 순환 셔틀은 7분 뒤(17:15)에 와요.\"}")));
 
         // when
-        HttpResponse<String> response = send("?at=2026-11-16T17:08:00%2B09:00&mode=LEAVE&evil=1", Map.of("X-User-Id", "1"));
+        HttpResponse<String> response = send("?at=2026-11-16T17:08:00%2B09:00&mode=LEAVE&stop=%EA%B3%B5%EB%8C%80%20%EC%95%9E&evil=1", Map.of("X-User-Id", "1"));
 
         // then
         assertThat(response.statusCode()).isEqualTo(200);
@@ -77,6 +77,7 @@ class LeaveBriefRelayTest {
                 .withHeader("X-User-Id", equalTo("1"))
                 .withQueryParam("at", equalTo("2026-11-16T17:08:00+09:00"))
                 .withQueryParam("mode", equalTo("LEAVE"))
+                .withQueryParam("stop", equalTo("공대 앞"))
                 .withoutQueryParam("evil"));
     }
 

@@ -53,7 +53,7 @@ public class LeaveBriefService implements DisposableBean {
     static final String LAST_CLASS = "마지막 수업이 %s에 끝나요.";
     static final String NO_CLASS = "이 날은 입력한 수업이 없어요.";
     static final String SCHEDULE_FAILED = "시간표를 불러오지 못했어요.";
-    static final String BUS = "시내버스 %s 도착해요.";
+    static final String BUS = "%s 정류장에 %s 도착해요.";
     static final String RAIN_NOW = "지금 비가 오고 있어요. 우산 꼭 챙기세요.";
     static final String SNOW_NOW = "지금 눈이 오고 있어요. 길이 미끄러우니 조심하세요.";
     static final String RAIN_LATER = "비 소식이 있어요. 우산 챙기세요.";
@@ -64,7 +64,7 @@ public class LeaveBriefService implements DisposableBean {
     static final int BUS_IN_MESSAGE = 2;
 
     private final CampusShuttle shuttle;
-    private final BusArrivalPort bus;
+    private final CityBus bus;
     private final WeatherPort weather;
     private final CampusProperties campus;
     private final LeaveBriefProperties props;
@@ -73,12 +73,12 @@ public class LeaveBriefService implements DisposableBean {
     private final ExecutorService pool;
 
     @Autowired
-    public LeaveBriefService(CampusShuttle shuttle, BusArrivalPort bus, WeatherPort weather, CampusProperties campus,
+    public LeaveBriefService(CampusShuttle shuttle, CityBus bus, WeatherPort weather, CampusProperties campus,
                              LeaveBriefProperties props, MySchedule schedule, Clock clock) {
         this(shuttle, bus, weather, campus, props, schedule, clock, newPool(props.threads()));
     }
 
-    LeaveBriefService(CampusShuttle shuttle, BusArrivalPort bus, WeatherPort weather, CampusProperties campus,
+    LeaveBriefService(CampusShuttle shuttle, CityBus bus, WeatherPort weather, CampusProperties campus,
                       LeaveBriefProperties props, MySchedule schedule, Clock clock, ExecutorService pool) {
         this.shuttle = shuttle;
         this.bus = bus;
@@ -111,8 +111,9 @@ public class LeaveBriefService implements DisposableBean {
     /**
      * @param at   기준 시각. null이면 지금
      * @param mode null이면 LEAVE
+     * @param stop 시내버스 타는 곳(학생 말 그대로, 예: "공대 앞"). null이면 설정 목록의 첫 정류장(해오름관)
      */
-    public LeaveBrief brief(UserCredential credential, OffsetDateTime at, Mode mode) {
+    public LeaveBrief brief(UserCredential credential, OffsetDateTime at, Mode mode, String stop) {
         ZonedDateTime now = ZonedDateTime.now(clock.withZone(SeoulTime.ZONE));
         ZonedDateTime base = at == null ? now : at.atZoneSameInstant(SeoulTime.ZONE);
         Mode m = mode == null ? Mode.LEAVE : mode;
@@ -153,12 +154,15 @@ public class LeaveBriefService implements DisposableBean {
         boolean realtime = Duration.between(now, when).abs().compareTo(props.realtimeWindow()) <= 0;
 
         long deadline = System.nanoTime() + props.timeout().toNanos();
-        Future<Optional<List<BusArrivals.Bus>>> busCall = realtime && campus.cityBus().connected()
-                ? submit("citybus", bus::arrivals) : CompletableFuture.completedFuture(Optional.empty());
+        String said = stop == null || stop.isBlank() ? defaultStop() : stop;
+        Future<Optional<BusArrivals>> busCall = realtime && campus.cityBus().connected() && said != null
+                ? submit("citybus", () -> Optional.of(bus.now(said))) : CompletableFuture.completedFuture(Optional.empty());
         Future<Optional<Forecast>> weatherCall = campus.weather().enabled()
                 ? submit("weather", weather::forecast) : CompletableFuture.completedFuture(Optional.empty());
-        List<LeaveBrief.Bus> buses = await("citybus", busCall, deadline)
-                .map(list -> list.stream().map(b -> new LeaveBrief.Bus(b.line(), b.minutes())).toList()).orElse(null);
+        // 정류장을 못 골랐거나(UNKNOWN_STOP) 모든 방향이 실패하면 null. 방향 둘의 버스는 남은 분 순으로 합친다
+        Optional<BusArrivals> arrivals = await("citybus", busCall, deadline).filter(a -> a.code() == null);
+        String busStop = arrivals.map(BusArrivals::stop).orElse(null);
+        List<LeaveBrief.Bus> buses = arrivals.map(LeaveBriefService::flatten).orElse(null);
         Optional<Forecast> forecast = await("weather", weatherCall, deadline);
         // "지금 비가 와요"는 지금 시각 예보 칸이 있을 때만. 없으면 그날 대표 날씨라 "비 소식이 있어요"로 말한다
         boolean nowKnown = realtime && forecast.map(f -> f.nowCode() != null).orElse(false);
@@ -167,10 +171,10 @@ public class LeaveBriefService implements DisposableBean {
         if (shuttleSentence != null) {
             parts.add(shuttleSentence);
         }
-        busSentence(buses).ifPresent(parts::add);
+        busSentence(busStop, buses).ifPresent(parts::add);
         weatherSentence(w, nowKnown).ifPresent(parts::add);
         String message = parts.isEmpty() ? NOTHING : String.join(" ", parts);
-        return new LeaveBrief(m.name(), when.toOffsetDateTime().withNano(0), classAt, next, buses, w, message);
+        return new LeaveBrief(m.name(), when.toOffsetDateTime().withNano(0), classAt, next, busStop, buses, w, message);
     }
 
     private DaySchedule day(UserCredential credential, ZonedDateTime base) {
@@ -256,8 +260,21 @@ public class LeaveBriefService implements DisposableBean {
                 : MORNING_FIXED.formatted(classAt, s.nextAt(), s.route());
     }
 
-    /** "시내버스 금남57번이 4분 뒤, 419번이 곧 도착해요." 남은 분을 모르는 버스는 문장에서 뺀다 */
-    static Optional<String> busSentence(List<LeaveBrief.Bus> buses) {
+    private String defaultStop() {
+        List<String> names = campus.cityBus().stopNames();
+        return names.isEmpty() ? null : names.getFirst();
+    }
+
+    private static List<LeaveBrief.Bus> flatten(BusArrivals a) {
+        return a.directions().stream()
+                .flatMap(d -> d.buses().stream().map(b -> new LeaveBrief.Bus(b.line(), b.minutes(), d.toward())))
+                .sorted(java.util.Comparator.comparing(LeaveBrief.Bus::inMinutes,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                .toList();
+    }
+
+    /** "조선대해오름관 정류장에 급행03번이 4분 뒤, 27번이 곧 도착해요." 남은 분을 모르는 버스는 문장에서 뺀다 */
+    static Optional<String> busSentence(String stop, List<LeaveBrief.Bus> buses) {
         if (buses == null) {
             return Optional.empty();
         }
@@ -265,7 +282,7 @@ public class LeaveBriefService implements DisposableBean {
                 .limit(BUS_IN_MESSAGE)
                 .map(b -> line(b.routeName()) + "이 " + (b.inMinutes() <= 0 ? "곧" : b.inMinutes() + "분 뒤"))
                 .toList();
-        return items.isEmpty() ? Optional.empty() : Optional.of(BUS.formatted(String.join(", ", items)));
+        return items.isEmpty() ? Optional.empty() : Optional.of(BUS.formatted(stop, String.join(", ", items)));
     }
 
     private static String line(String name) {

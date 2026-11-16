@@ -11,7 +11,8 @@ public interface LeaveBriefGateway {
     /**
      * @param at   ISO-8601 시각. null이면 지금
      * @param mode LEAVE · MORNING · LAST_CLASS. null이면 LEAVE
+     * @param stop 시내버스 타는 곳(학생 말 그대로). null이면 기본 정류장
      * @return mcp-server가 준 상태 코드와 본문. 닿지 못하면 503 TOOLS_UNAVAILABLE
      */
-    Relayed relay(UserHeaders user, String at, String mode);
+    Relayed relay(UserHeaders user, String at, String mode, String stop);
 }

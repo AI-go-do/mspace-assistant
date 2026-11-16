@@ -130,18 +130,37 @@ mspace:
           - {from: "17:00", to: "17:40", every: 10m}
           - {from: "18:00", to: "18:30", every: 10m}
     city-bus:
-      # IT융합대학 앞 시내버스 도착 (영준 11/13: 정류장 번호 1177). 공공데이터포털 "전남광주통합특별시_광주버스정보"
+      # 학교 근처 시내버스 도착. 공공데이터포털 "전남광주통합특별시_광주버스정보"
       # https://www.data.go.kr/data/15157923/openapi.do (무료). 키가 비면 city_bus_arrival이 "아직 연결 전"으로 답한다
       # 키는 .env의 GWANGJU_BUS_KEY에만 넣는다(커밋 금지). 포털의 "일반 인증키(Decoding)" 값을 쓴다
       service-key: ${GWANGJU_BUS_KEY:}
       base-url: https://apis.data.go.kr/6290000/gj_bis
       arrive-path: /arriveInfo     # 응답은 ARRIVE_LIST.ITEM[] (11/15 dev 확인, TS-20)
-      station-path: /stationInfo
-      ars-id: "1177"               # 표지판 번호. API의 정류소 ID(BUSSTOP_ID)와 다른 체계라 비워 두면 처음 한 번 찾는다
-      busstop-id: ${GWANGJU_BUS_STOP_ID:}
-      stop-name: IT융합대학
       timeout: 3s
-      cache: 30s                   # 같은 도착 정보를 30초 동안 다시 쓴다 (학생이 많아도 호출이 30초에 1번)
+      cache: 30s                   # 같은 방향 도착 정보를 30초 동안 다시 쓴다 (학생이 많아도 방향마다 30초에 1번)
+      # 학생이 "어디서 타세요?"에 답한 곳을 이 목록에서 고른다 (재웅 11/16, 시연용 고정 목록. 아무 정류장 찾기는 발표 뒤 #135)
+      # busstop-id는 API 정류소 ID, ars-id는 표지판 번호, toward는 그 방향 다음 정류장 (11/16 dev stationInfo·arriveInfo로 확인)
+      # 해오름관 1177(6723, →조선대장미원)은 캠퍼스 안쪽 방향이라 11/16 낮에 0건이어서 뺐다
+      stops:
+        - name: 조선대해오름관
+          aliases: [해오름관, IT융합대학, 융합대학]
+          sides:
+            - {busstop-id: "6724", ars-id: "1181", toward: 종점}
+        - name: 조선대(정문)
+          aliases: [조선대, 정문, 조선대학교]
+          sides:
+            - {busstop-id: "1230", ars-id: "1047", toward: 서남동주민센터}
+            - {busstop-id: "1231", ars-id: "1048", toward: 살레시오여고}
+        - name: 조선대공과대학
+          aliases: [공과대학, 공대]
+          sides:
+            - {busstop-id: "1234", ars-id: "1148", toward: 조선대}
+            - {busstop-id: "4273", ars-id: "1183", toward: 남광주역}
+        - name: 살레시오여고
+          aliases: [살레시오]
+          sides:
+            - {busstop-id: "681", ars-id: "1017", toward: 조선대}
+            - {busstop-id: "683", ars-id: "1018", toward: 법원입구}
     leave-brief:
       # 나갈 때 안내(GET /api/campus/leave-brief). 시내버스·날씨를 동시에 부르고 이 시간까지만 기다린다
       timeout: 2s

@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <ul>
  *   <li>GET /api/campus/leave-brief?at=2026-11-16T17:08:00+09:00&amp;mode=LEAVE → 200 {@link LeaveBrief}</li>
  *   <li>mode: LEAVE(기본) · MORNING · LAST_CLASS. at이 없으면 지금</li>
+ *   <li>stop: 시내버스 타는 곳(학생 말, 예: "공대 앞"). 없으면 설정 목록의 첫 정류장. 목록 밖이면 cityBus null</li>
  * </ul>
  */
 @RestController
@@ -37,8 +38,9 @@ class LeaveBriefController {
     @GetMapping("/api/campus/leave-brief")
     ResponseEntity<LeaveBrief> brief(@RequestHeader HttpHeaders headers,
                                      @RequestParam(required = false) String at,
-                                     @RequestParam(required = false) String mode) {
-        LeaveBrief brief = service.brief(credentials.require(headers), parseAt(at), parseMode(mode));
+                                     @RequestParam(required = false) String mode,
+                                     @RequestParam(required = false) String stop) {
+        LeaveBrief brief = service.brief(credentials.require(headers), parseAt(at), parseMode(mode), stop);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(brief);
     }
 

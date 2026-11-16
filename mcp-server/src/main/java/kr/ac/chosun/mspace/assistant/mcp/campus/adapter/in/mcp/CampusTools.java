@@ -75,14 +75,21 @@ class CampusTools {
 
     @McpTool(name = "city_bus_arrival",
             description = """
-                    IT융합대학 앞 시내버스 정류장(번호 1177)에 곧 오는 버스를 돌려준다. "시내버스 언제 와?", "419번 몇 분 남았어?",
-                    "집 가는 버스"처럼 시내버스를 물을 때 쓴다. 교내 셔틀은 campus_shuttle로 본다.
-                    buses마다 line(노선 번호), minutes(남은 분), stops(남은 정류장 수)가 있다. 결과에 있는 버스와 숫자만 말한다.
-                    code가 NOT_CONNECTED나 BUS_UNAVAILABLE이면 note를 그대로 전하고 도착 시간을 지어내지 않는다.""",
+                    학교 근처 시내버스 정류장에 곧 오는 버스를 방향별로 돌려준다. "시내버스 언제 와?", "집 가는 버스",
+                    "공대 앞에서 03번 몇 분 남았어?"처럼 시내버스를 물을 때 쓴다. 교내 셔틀은 campus_shuttle로 본다.
+                    stop에는 학생이 말한 타는 곳을 그대로 넣는다(예: "해오름관", "정문", "공대"). 말하지 않았으면 비우고 부른다.
+                    code가 STOP_REQUIRED면 note("어디서 타세요?")를 그대로 묻고, 정류장 목록을 늘어놓지 않는다.
+                    code가 UNKNOWN_STOP이면 note를 그대로 전한다.
+                    directions마다 toward(그 방향 다음 정류장)와 buses(line 노선, minutes 남은 분, stops 남은 정류장 수)가 있다.
+                    방향별로 곧 오는 버스를 모두 보여 주고 학생이 고르게 한다. 결과에 있는 버스와 숫자만 말한다.
+                    code가 NOT_CONNECTED나 BUS_UNAVAILABLE이면 note를 그대로 전하고 도착 시간을 지어내지 않는다.
+                    방향 하나만 code가 BUS_UNAVAILABLE이면 그 방향은 지금 확인하지 못했다고 말한다.""",
             annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false, idempotentHint = false))
-    BusArrivals cityBusArrival(McpSyncRequestContext context) {
+    BusArrivals cityBusArrival(
+            McpSyncRequestContext context,
+            @McpToolParam(description = "학생이 말한 타는 곳, 말 그대로 (예: 해오름관, 정문, 공대 앞). 모르면 비운다", required = false) String stop) {
         Credentials.require(context);
-        return cityBus.now();
+        return cityBus.now(stop);
     }
 
     @McpTool(name = "cafeteria_crowd",

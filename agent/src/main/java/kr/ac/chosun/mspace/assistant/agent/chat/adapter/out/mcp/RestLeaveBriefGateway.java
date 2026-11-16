@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-/** mcp-server의 /api/campus/leave-brief를 학생 헤더로 부른다. at·mode만 골라 인코딩해 넘긴다(다른 쿼리는 버린다) */
+/** mcp-server의 /api/campus/leave-brief를 학생 헤더로 부른다. at·mode·stop만 골라 인코딩해 넘긴다(다른 쿼리는 버린다) */
 @Component
 class RestLeaveBriefGateway implements LeaveBriefGateway {
 
@@ -29,7 +29,7 @@ class RestLeaveBriefGateway implements LeaveBriefGateway {
     }
 
     @Override
-    public Relayed relay(UserHeaders user, String at, String mode) {
+    public Relayed relay(UserHeaders user, String at, String mode, String stop) {
         try {
             return mcpServer.get()
                     .uri(b -> {
@@ -41,7 +41,11 @@ class RestLeaveBriefGateway implements LeaveBriefGateway {
                         if (mode != null && !mode.isBlank()) {
                             b.queryParam("mode", "{mode}");
                         }
-                        return b.build(java.util.Map.of("at", at == null ? "" : at, "mode", mode == null ? "" : mode));
+                        if (stop != null && !stop.isBlank()) {
+                            b.queryParam("stop", "{stop}");
+                        }
+                        return b.build(java.util.Map.of("at", at == null ? "" : at, "mode", mode == null ? "" : mode,
+                                "stop", stop == null ? "" : stop));
                     })
                     .headers(h -> user.values().forEach(h::set))
                     .exchange((req, res) -> new Relayed(res.getStatusCode().value(),
