@@ -42,6 +42,8 @@ class GwangjuBusClient implements BusArrivalPort {
     private final Clock clock;
     /** 정류소 ID별 마지막 결과 */
     private final Map<String, Cached> cached = new ConcurrentHashMap<>();
+    /** 정류소 ID별 갱신 잠금. 키는 설정에 적힌 정류소 ID뿐이라 크기가 정해져 있다 */
+    private final Map<String, Object> locks = new ConcurrentHashMap<>();
 
     GwangjuBusClient(CampusProperties props, JsonMapper json, Clock clock) {
         this.props = props.cityBus();
@@ -69,9 +71,9 @@ class GwangjuBusClient implements BusArrivalPort {
         if (fresh(c, clock.instant())) {
             return c.result();
         }
-        // 캐시가 끝난 순간 학생 여럿이 물어도 API는 한 번만 부른다: 한 요청만 갱신하고 나머지는 기다렸다 새 값을 쓴다.
-        // 정류소가 몇 곳뿐이고 한 번에 3초 안이라 하나의 잠금으로 충분하다
-        synchronized (this) {
+        // 캐시가 끝난 순간 학생 여럿이 물어도 API는 한 번만 부른다: 같은 정류소 요청만 기다렸다 새 값을 쓰고,
+        // 다른 정류소(양쪽 방향 등)는 서로 기다리지 않는다
+        synchronized (locks.computeIfAbsent(busstopId, k -> new Object())) {
             c = cached.get(busstopId);
             Instant now = clock.instant();
             if (fresh(c, now)) {

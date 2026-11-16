@@ -24,7 +24,7 @@ class CityBusTest {
     static final List<CampusProperties.Stop> STOPS = List.of(
             new CampusProperties.Stop("조선대해오름관", List.of("해오름관", "IT융합대학"),
                     List.of(new CampusProperties.Side("6724", "1181", "종점"))),
-            new CampusProperties.Stop("조선대(정문)", List.of("조선대", "정문"),
+            new CampusProperties.Stop("조선대(정문)", List.of("조선대", "정문", "조선대학교"),
                     List.of(new CampusProperties.Side("1230", "1047", "서남동주민센터"),
                             new CampusProperties.Side("1231", "1048", "살레시오여고"))),
             new CampusProperties.Stop("조선대공과대학", List.of("공과대학", "공대"),
@@ -48,6 +48,8 @@ class CityBusTest {
         assertThat(bus.find("조선대")).map(CampusProperties.Stop::name).hasValue("조선대(정문)");
         assertThat(bus.find("해오름")).map(CampusProperties.Stop::name).hasValue("조선대해오름관");
         assertThat(bus.find("it융합대학")).map(CampusProperties.Stop::name).hasValue("조선대해오름관");
+        assertThat(bus.find("조선대학교 공과대학 앞")).map(CampusProperties.Stop::name).hasValue("조선대공과대학");
+        assertThat(bus.find("조선대학교 정문")).map(CampusProperties.Stop::name).hasValue("조선대(정문)");
         assertThat(bus.find("광주역")).isEmpty();
         assertThat(bus.find("관")).isEmpty();
     }
@@ -147,6 +149,18 @@ class CityBusTest {
         assertThat(a.code()).isNull();
         assertThat(a.directions()).extracting("code").containsExactly("BUS_UNAVAILABLE", null);
         assertThat(a.directions().get(1).buses()).extracting("line").containsExactly("급행03");
+    }
+
+    @Test
+    @DisplayName("한 방향은 0건, 다른 방향은 실패면 \"버스 없음\"으로 말하지 않고 확인 못 한 방향을 같이 알린다")
+    void noneButOneSideDown() {
+        // when
+        BusArrivals a = new CityBus(props("k"), id -> id.equals("1230") ? Optional.empty() : Optional.of(List.of()), CLOCK)
+                .now("정문");
+
+        // then
+        assertThat(a.code()).isNull();
+        assertThat(a.note()).contains("확인하지 못했어요").doesNotContain("이 정류장으로 오고 있는 버스가 없어요");
     }
 
     @Test

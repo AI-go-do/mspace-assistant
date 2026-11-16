@@ -135,9 +135,10 @@ public record CampusProperties(Weather weather, Shuttle shuttle, CityBus cityBus
         }
 
         /**
-         * 학생 말("공대 앞", "정문", "해오름")에서 정류장을 고른다. 이름·별칭이 말 안에 들어 있으면 맞고, 여럿이면 가장 긴 것
-         * ("조선대공과대학"은 "조선대"가 아니라 "공과대학"). 두 글자 이상이면 별칭의 앞부분만 말해도 맞지만("해오름"),
-         * 통째로 맞는 이름이 있으면 그쪽이 먼저다("조선대"는 해오름관의 앞부분이 아니라 정문의 별칭).
+         * 학생 말("공대 앞", "정문", "해오름")에서 정류장을 고른다. 이름·별칭이 말 안에 들어 있으면 맞고, 여럿이면 말에서 더 뒤에 끝나는 것
+         * (한국어는 "조선대학교 공과대학 앞"처럼 넓은 이름 → 좁은 이름 순이라 뒤가 학생이 탈 곳), 같으면 더 긴 것.
+         * 두 글자 이상이면 별칭의 앞부분만 말해도 맞지만("해오름"), 통째로 맞는 이름이 있으면 그쪽이 먼저다
+         * ("조선대"는 해오름관의 앞부분이 아니라 정문의 별칭).
          */
         public Optional<Stop> find(String said) {
             String s = squeeze(said);
@@ -149,7 +150,10 @@ public record CampusProperties(Weather weather, Shuttle shuttle, CityBus cityBus
             for (Stop stop : stops) {
                 for (String alias : stop.names()) {
                     String a = squeeze(alias);
-                    int score = a.isEmpty() ? 0 : s.contains(a) ? a.length() * 2 : s.length() >= 2 && a.startsWith(s) ? s.length() : 0;
+                    int at = a.isEmpty() ? -1 : s.lastIndexOf(a);
+                    // 통째로 맞음: (끝나는 위치, 길이) 순. 앞부분만 맞음은 그보다 늘 낮다
+                    int score = at >= 0 ? (at + a.length()) * 1000 + a.length()
+                            : !a.isEmpty() && s.length() >= 2 && a.startsWith(s) ? s.length() : 0;
                     if (score > bestScore) {
                         best = stop;
                         bestScore = score;

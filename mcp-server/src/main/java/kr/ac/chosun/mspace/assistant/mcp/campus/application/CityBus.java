@@ -21,6 +21,7 @@ public class CityBus {
     static final String UNKNOWN_NOTE = "그 정류장은 아직 볼 수 없어요. 지금은 %s만 볼 수 있어요.";
     static final String UNAVAILABLE_NOTE = "지금 시내버스 도착 정보를 받지 못했어요. 광주 버스 앱에서 %s(정류장 번호 %s)를 찾아 주세요.";
     static final String NONE_NOTE = "지금 이 정류장으로 오고 있는 버스가 없어요.";
+    static final String PARTIAL_NONE_NOTE = "확인한 방향에는 지금 오고 있는 버스가 없고, 다른 방향은 지금 확인하지 못했어요.";
     static final String BASIS = "광주 버스정보 기준이에요. 도로 사정에 따라 몇 분 달라질 수 있어요.";
     static final String UNAVAILABLE = "BUS_UNAVAILABLE";
 
@@ -60,7 +61,10 @@ public class CityBus {
             return new BusArrivals(stop.name(), UNAVAILABLE, directions, choices, at,
                     UNAVAILABLE_NOTE.formatted(stop.name(), ars));
         }
+        // 실패한 방향도 buses는 비어 있으니, "오는 버스 없음"은 확인한 방향만 보고 말한다
         boolean none = directions.stream().allMatch(d -> d.buses().isEmpty());
-        return new BusArrivals(stop.name(), null, directions, choices, at, none ? NONE_NOTE : BASIS);
+        boolean partial = directions.stream().anyMatch(d -> UNAVAILABLE.equals(d.code()));
+        String note = !none ? BASIS : partial ? PARTIAL_NONE_NOTE : NONE_NOTE;
+        return new BusArrivals(stop.name(), null, directions, choices, at, note);
     }
 }
