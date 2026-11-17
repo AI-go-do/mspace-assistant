@@ -190,7 +190,7 @@ public class ProposeChange {
                     "지금 바로 쓰기는 지금부터 %s까지 고를 수 있어요.".formatted(latest.toLocalTime()), 400);
         }
         List<String> notes = new ArrayList<>();
-        notes.add("확인을 누른 시각부터 시작돼요. 10분 안에 키패드로 입실하지 않으면 노쇼가 돼요.");
+        notes.add("확인을 누른 시각부터 시작돼요. 10분 안에 문 앞 카메라에 QR을 비춰 입실하지 않으면 노쇼가 돼요.");
         Others others = headcount != null ? Others.exactly(headcount)
                 : roomsNow.status(credential).rooms().stream()
                         .filter(r -> r.roomId() == roomId).findFirst()
